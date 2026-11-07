@@ -24,6 +24,12 @@ test("pyraminx: only the corner layers count (the tips are one piece, the faces 
   assert.equal(m.degree, 3);
 });
 
+test("the pyraminx's tips, which only a one-piece turn moves, don't water down its averages", () => {
+  const a = metrics("pyraminx"), b = metrics("pyraminx-crystal");
+  assert.equal(a.pieces, 14);
+  for (const k of ["destructiveness", "vulnerability", "overlap", "commutativity", "degree"]) assert.ok(Math.abs(a[k] - b[k]) < 1e-9, k);
+});
+
 test("megaminx: some turns on different axes commute (faces that don't touch)", () => {
   const m = metrics("megaminx");
   assert.ok(m.commutativity > 0 && m.commutativity < 1);

@@ -143,6 +143,9 @@ export function puzzleMetrics(P) {
   const unitsOf = new Map();
   units.forEach((u, k) => unitsOf.set(u.piece, [...(unitsOf.get(u.piece) || []), k]));
   for (const t of turns) t.units = new Set([...t.pieces].flatMap((i) => unitsOf.get(i)));
+  // (the averages over pieces leave out the ones only an excluded turn moves, like the pyraminx's
+  // tips, so the pyraminx scores as the pyraminx crystal does)
+  const live = units.filter((_, k) => turns.some((t) => t.units.has(k))), nLive = live.length;
   // (turns moving none of the same pieces commute; others, tried: a then b against b then a)
   const after = (a, b) => M.apply(M.apply(M.solved.slice(), a), b);
   const commutes = turns.map(() => new Array(T).fill(false));
@@ -154,7 +157,7 @@ export function puzzleMetrics(P) {
       commutes[a][b] = commutes[b][a] = !meet || !changed(M, after(A, B), after(B, A)).size;
     }
 
-  const destructiveness = T ? turns.reduce((s, t) => s + t.units.size / n, 0) / T : 0;
+  const destructiveness = T ? turns.reduce((s, t) => s + t.units.size / nLive, 0) / T : 0;
   let commuting = 0, counted = 0, overlap = 0, pairs = 0;
   turns.forEach((A, a) => {
     let c = 0, k = 0;
@@ -191,7 +194,7 @@ export function puzzleMetrics(P) {
   };
   grow(0, turns.map((_, k) => k), []);
 
-  const vulnerability = n ? units.reduce((s, { piece }) => s + new Set(turns.filter((t) => t.pieces.has(piece)).map((t) => t.axis)).size, 0) / n : 0;
+  const vulnerability = nLive ? live.reduce((s, { piece }) => s + new Set(turns.filter((t) => t.pieces.has(piece)).map((t) => t.axis)).size, 0) / nLive : 0;
 
   // (an axis's degree: its turns' average, as a sliding puzzle's rows can differ in length)
   const byAxis = new Map();
