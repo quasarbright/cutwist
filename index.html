@@ -125,7 +125,9 @@
     /* the metrics: numbers for comparing how puzzles feel to turn (metrics.mjs), each name's
        definition on hover */
     .nx-metrics { border-collapse: collapse; font: .78rem var(--font-mono); }
+    #metricsPop { width: max-content; max-width: calc(100vw - 32px); } /* (as wide as its rows, not the planar dropdown's 240px) */
     .nx-metrics td { padding: 2px 0; white-space: nowrap; }
+    .nx-metrics td.list { white-space: normal; } /* (a long list of piece types wraps on a narrow screen) */
     .nx-metrics .k { color: var(--muted); cursor: help; }
     .nx-metrics .v { color: var(--text); text-align: right; padding-left: 18px; }
     /* the algorithms: a list down the left, its newest row by the tape */
@@ -5911,8 +5913,9 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
         v.className = "v";
         const val = value(metricsOf);
         if (!Array.isArray(val)) { v.textContent = val; continue; }
+        v.classList.add("list");
         val.forEach(([text, title, pieces], j) => {
-          if (j) v.append(" · ");
+          if (j) v.append(" ");
           const s = document.createElement("span");
           s.textContent = text; s.title = title; s.style.cursor = "help";
           // (lit while hovered, steady on a solid, and then back to an algorithm's highlight, if
@@ -5922,7 +5925,11 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
             s.onpointerenter = () => { if (isFlat()) { held = algLit; algLit = new Set(pieces); } else lightPieces(new Set(pieces)); };
             s.onpointerleave = () => { if (isFlat()) algLit = held; else lightPieces(algLit, true); };
           }
-          v.append(s);
+          // (a "·" stays with the number after it, so a wrapped list never ends a line on one)
+          const item = document.createElement("span");
+          item.style.whiteSpace = "nowrap";
+          item.append(j ? "· " : "", s);
+          v.append(item);
         });
       }
       Object.assign(pop.style, { right: "16px", left: "auto", top: $("nx-toggles").getBoundingClientRect().bottom + 6 + "px" });
