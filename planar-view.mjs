@@ -448,7 +448,7 @@ function vividColor(hueDeg) {
 // no neighbors, counting the wrap from the last row to the first, are a pair that's easy to
 // mix up, like red and orange), then six more from the megaminx family.
 export const PUZZLE_COLORS = ["#f4f4ee", "#c8102e", "#0051ba", "#ffe600", "#009e60", "#ff6a13",
-  "#7b3fb3", "#5ab4ff", "#ff7eb6", "#8ed142", "#007a89", "#d6c298"];
+  "#7b3fb3", "#5ab4ff", "#ff7eb6", "#8ed142", "#5c6068", "#d6c298"];
 const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
 // a hue (OKLCH angle, degrees) at full strength, as #rrggbb
 export const vividHex = (hueDeg) => `#${vividColor(hueDeg).map((c) => Math.round(c * 255).toString(16).padStart(2, "0")).join("")}`;
