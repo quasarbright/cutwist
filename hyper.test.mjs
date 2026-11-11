@@ -256,3 +256,33 @@ test("solved up to the surface's symmetries: every piece carried by one element 
     assert.equal(isHyperSolved(P, s), false);
   }
 });
+
+test("the fundamental domain: one copy of each tile, edge-connected, and the copy the view's start is in lines up with the plane's tiles", async () => {
+  const { fundamentalDomain } = await import("./hyper-view.mjs");
+  const { darts } = await import("./hyper.mjs");
+  const ctr = (m) => mobius.apply(m, [0, 0]), near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-7;
+  for (const id of ["hyper-klein", "hyper-octagons", "hyper-pentagons", "hyper-squares"]) {
+    const P = preset(id), { G, H } = P, face = H.coset.face.of, dom = fundamentalDomain(P);
+    assert.equal(dom.at.filter(Boolean).length, P.tiles, id);
+    assert.equal(new Set(dom.at.map((d) => face[d.e])).size, P.tiles, id);
+    // edge-connected: from tile 0's copy, across shared (non-boundary) edges, reach every copy
+    const cs = dom.at.map((d) => ctr(d.m)), reach = new Set([0]), stack = [0];
+    const nb = (i, j) => { const d = mobius.apply(mobius.inv(dom.at[i].m), cs[j]); return Math.abs(Math.hypot(...d) - Math.tanh(G.Ri)) < 1e-6; }; // (neighbors' middles are 2·Ri apart)
+    while (stack.length) { const i = stack.pop(); cs.forEach((_, j) => { if (!reach.has(j) && nb(i, j)) { reach.add(j); stack.push(j); } }); }
+    assert.equal(reach.size, P.tiles, `${id}: connected`);
+    // the copy round a far-off start: each of its tiles is a tile of the plane with the same surface tile
+    const far = darts(G, H, { m: mobius.I, e: 0 }, (c) => Math.hypot(...c) < 0.97);
+    for (const s of [far[7], far[Math.floor(far.length / 2)], far.at(-1)]) {
+      const home = dom.at[face[s.e]];
+      let m = home.m, e = home.e, T = null;
+      for (let k = 0; k < G.N; k++, m = mobius.mul(m, G.A), e = H.right[0][e]) if (e === s.e) T = mobius.mul(s.m, mobius.inv(m));
+      assert.ok(T, id);
+      const plane = darts(G, H, s, (c) => Math.hypot(...c) < 0.9999);
+      for (const d of dom.at) {
+        const c = ctr(mobius.mul(T, d.m)), hit = plane.find((q) => near(ctr(q.m), c));
+        assert.ok(hit, `${id}: a copy's tile is a tile of the plane`);
+        assert.equal(face[hit.e], face[d.e], `${id}: and the same surface tile`);
+      }
+    }
+  }
+});

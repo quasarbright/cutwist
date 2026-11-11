@@ -109,6 +109,53 @@ export function fragmentShapes(P) {
   return out;
 }
 
+// The fundamental domain, as the flat tilings outline theirs (tile-view.mjs's drawOutline): one copy
+// of every tile of the surface, grown from tile 0's dart 0 at the middle a tile at a time, each time
+// the copy of a tile not in it yet that shares the most edges with it, ties to the nearer. (Taking
+// each tile's copy the fewest steps out instead scattered them: with 10 squares at a corner, the far
+// tiles are thin wedges round the corners, and they landed round several corners, each joined on by
+// one wedge's edge.) Returns { at (for each tile, its copy's dart { m, e }),
+// edges ([m, k]: tile edge k of the copy at dart m, where the domain meets a tile outside it) }.
+// (A tile of the plane is keyed by its middle on the hyperboloid, 2·b·d̄ for its map [a, b, c, d],
+// which doesn't crowd toward the rim as the disk's does.)
+const domainCache = new WeakMap();
+const hkey = (m) => { const b = m[1], d = m[3]; return `${Math.round((b[0] * d[0] + b[1] * d[1]) * 2e6)},${Math.round((b[1] * d[0] - b[0] * d[1]) * 2e6)}`; };
+const hcosh = (m) => m[0][0] ** 2 + m[0][1] ** 2 + m[1][0] ** 2 + m[1][1] ** 2; // (grows with distance from the middle)
+export function fundamentalDomain(P) {
+  if (domainCache.has(P)) return domainCache.get(P);
+  const { G, H } = P, face = H.coset.face.of, at = new Array(P.tiles).fill(null), inside = new Set();
+  // (the tiles beside the domain: key → { d, shared (how many of its edges the domain has) })
+  const beside = new Map();
+  const add = (d) => {
+    const key = hkey(d.m);
+    at[face[d.e]] = d; inside.add(key); beside.delete(key);
+    // (its neighbor across each edge: turn to a corner, then about it by one tile)
+    let m = d.m, e = d.e;
+    for (let k = 0; k < G.N; k++, m = Mb.mul(m, G.A), e = H.right[0][e]) {
+      const nb = { m: Mb.norm(Mb.mul(m, G.B)), e: H.right[1][e] }, nk = hkey(nb.m);
+      if (inside.has(nk)) continue;
+      const c = beside.get(nk);
+      if (c) c.shared++; else beside.set(nk, { d: nb, shared: 1, far: hcosh(nb.m) });
+    }
+  };
+  add({ m: Mb.I, e: 0 });
+  for (let left = P.tiles - 1; left > 0; left--) {
+    let best = null;
+    for (const [key, c] of beside) {
+      if (at[face[c.d.e]]) { beside.delete(key); continue; } // (its tile's in already)
+      if (!best || c.shared > best.shared || (c.shared === best.shared && c.far < best.far - 1e-9)) best = c;
+    }
+    add(best.d);
+  }
+  // (the tile across edge k of tile 0 has its middle at the reflection of 0 in that edge's circle: c/|c|²)
+  const across = tileEdges(G).map(({ c }) => { const n = c[0] ** 2 + c[1] ** 2; return Mb.to([c[0] / n, c[1] / n]); });
+  const edges = [];
+  for (const d of at) if (d) for (let k = 0; k < G.N; k++) if (!inside.has(hkey(Mb.norm(Mb.mul(d.m, across[k]))))) edges.push([d.m, k]);
+  const out = { at, edges };
+  domainCache.set(P, out);
+  return out;
+}
+
 export class HyperView {
   constructor(canvas) {
     this.canvas = canvas;
@@ -390,6 +437,7 @@ export class HyperView {
       ctx.restore();
     } else if (!this.bare) blit(this.lines.canvas);
     if (look.lit && !steady) this.paint(ctx, state, (i) => look.lit.has(i), turn, "light", look.litAlpha ?? 0.34);
+    if (!this.bare) this.domainEdge(ctx);
     if (look.hover) this.drawRings(ctx, look.hover);
     if (look.pointer) this.drawPointers(ctx, look.pointer);
     ctx.restore();
@@ -636,6 +684,30 @@ export class HyperView {
         }
       });
     }
+  }
+  // The fundamental domain's edge (fundamentalDomain), as the flat tilings outline theirs, at the copy
+  // of it the view's middle is in: the copy holding the start tile (the tile nearest the middle). A pan
+  // carries it along until the middle crosses into the next copy, and then it's that one's.
+  domainEdge(ctx) {
+    const { P } = this, { G, H } = P, dom = fundamentalDomain(P), s = this.start, home = dom.at[H.coset.face.of[s.e]];
+    if (!home) return;
+    // (the copy's map: the domain's dart for the start's tile, turned to the start's own dart, onto the start)
+    let m = home.m, e = home.e, T = null;
+    for (let k = 0; k < G.N; k++, m = Mb.mul(m, G.A), e = H.right[0][e]) if (e === s.e) { T = Mb.norm(Mb.mul(s.m, Mb.inv(m))); break; }
+    if (!T) return;
+    const per = G.poly.length / G.N;
+    ctx.save();
+    ctx.lineJoin = "round"; ctx.lineCap = "round"; ctx.strokeStyle = "rgba(232, 234, 242, 0.85)";
+    for (const [dm, k] of dom.edges) {
+      const mm = Mb.mul(T, dm), px = this.pxSize(mm);
+      if (px < MIN_PX) continue;
+      const step = px < 12 ? per : this.stepFor(px), pts = [];
+      for (let j = 0; j < per; j += step) pts.push(G.poly[k * per + j]);
+      pts.push(G.corners[(k + 1) % G.N]);
+      ctx.lineWidth = Math.max(0.6, Math.min(2.2, 0.05 * px));
+      ctx.beginPath(); this.polyline(ctx, pts, mm); ctx.stroke();
+    }
+    ctx.restore();
   }
   // the rings of an axis's layer (hover, or being dragged), at every visible copy of it: yellow
   // outlined in black, as every tile puzzle shows them (tile-view.mjs, the balls), thinner toward the rim
