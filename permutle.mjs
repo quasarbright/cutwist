@@ -21,7 +21,7 @@ export const isWord = (w) => !!WORDS[w.length] && words(w.length).known.has(w.to
 
 export const PERMUTLE_PRESETS = [{
   id: "permutle", name: "Permutle", rule: "planar", permutle: true, size: 2, fixed: true, noCustom: true,
-  n: PERMUTLE_SIZES.min, topology: "torus",
+  n: 4, topology: "torus",
   params: [{ key: "n", label: "size", min: PERMUTLE_SIZES.min, max: PERMUTLE_SIZES.max, title: "letters per word, and words: 3×3 is the easiest" }],
   title: (_, s) => `${s.n}×${s.n} Permutle`,
 }];

@@ -16,13 +16,13 @@ async function openGrid(page, letters) {
 
 const sizeRow = (page) => page.locator("#paramControls .control").filter({ has: page.locator(".name", { hasText: /^size$/ }) });
 
-test("it opens from the shelf already dealt, 3×3: no row a word, flat only, no solved card", async ({ page }) => {
+test("it opens from the shelf already dealt, 4×4: no row a word, flat only, no solved card", async ({ page }) => {
   await pick(page, "permutle");
   const s = await info(page);
-  expect(s).toMatchObject({ permutle: true, title: "3×3 Permutle", width: 3, height: 3, pieces: 9, solved: false, scrambled: true, moves: 0, surface3D: false });
-  expect(s.letters).toMatch(/^[A-Z]{9}$/);
+  expect(s).toMatchObject({ permutle: true, title: "4×4 Permutle", width: 4, height: 4, pieces: 16, solved: false, scrambled: true, moves: 0, surface3D: false });
+  expect(s.letters).toMatch(/^[A-Z]{16}$/);
   expect(s.rows.join("")).toBe(s.letters);
-  expect(s.wordRows).toEqual([false, false, false]);
+  expect(s.wordRows).toEqual([false, false, false, false]);
   await expect(page.locator("#plane")).toBeVisible();
   await expect(page.locator("#reference")).toBeHidden();
   await expect(page.locator(".nx-viewbtn")).toBeHidden();
@@ -72,21 +72,22 @@ test("new puzzle: new letters, dealt, in the link; the link opens the same start
   expect((await info(page)).rows.join("")).toBe(after.letters);
   // (not a grid of letters: a new puzzle instead)
   await openGrid(page, "CRANE");
-  expect((await info(page)).letters).toMatch(/^[A-Z]{9}$/); // (3×3, the default)
+  expect((await info(page)).letters).toMatch(/^[A-Z]{16}$/); // (4×4, the default)
 });
 
 test("the size stepper: 3 to 5, new letters for each; a link's letters set the size", async ({ page }) => {
   await pick(page, "permutle");
   const up = sizeRow(page).getByRole("button", { name: "+" }), down = sizeRow(page).getByRole("button", { name: "−" });
+  // (4×4 to start)
   await up.click();
   let s = await info(page);
-  expect(s).toMatchObject({ title: "4×4 Permutle", width: 4, pieces: 16, solved: false });
-  expect(s.letters).toMatch(/^[A-Z]{16}$/);
-  await up.click();
-  expect((await info(page)).width).toBe(5);
+  expect(s).toMatchObject({ title: "5×5 Permutle", width: 5, pieces: 25, solved: false });
+  expect(s.letters).toMatch(/^[A-Z]{25}$/);
   await expect(up).toBeDisabled(); // (5 is the most)
   await down.click(); await down.click();
-  expect((await info(page)).width).toBe(3);
+  s = await info(page);
+  expect(s).toMatchObject({ title: "3×3 Permutle", width: 3, pieces: 9 });
+  expect(s.letters).toMatch(/^[A-Z]{9}$/);
   await expect(down).toBeDisabled(); // (3 the fewest)
   // (a 16-letter link is 4×4, whatever its n says)
   await openGrid(page, "WORDSLIDTEAMCODE&n=3");
