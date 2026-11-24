@@ -831,7 +831,7 @@
     import {
       PLANAR_PRESETS, buildPlanar, solvedPlanarState, isPlanarSolved, applyPlanarMove, inversePlanarMove, planarScrambleMoves,
     } from "./planar.mjs";
-    import { PERMUTLE_PRESETS, buildPermutle, isGrid, gridSize, newPermutleGrid, wordRows, rowText, isPermutleSolved } from "./permutle.mjs";
+    import { PERMUTLE_PRESETS, buildPermutle, isGrid, gridSize, newPermutleDeal, flipsText, wordRows, rowText, isPermutleSolved } from "./permutle.mjs";
     import { PlanarView } from "./planar-view.mjs";
     import { surfacePoint, SURFACE_SHAPES } from "./surfaces.mjs";
     import {
@@ -1417,9 +1417,10 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
     // (sliding squares on a hyperbolic surface, hslide.mjs: drawn in the Poincaré disk; no 3D view)
     const isHSlide = () => !!P && P.kind === "hslide";
     function isFlat() { return !!P && (P.kind === "planar" || P.kind === "tiles" || P.kind === "hyper" || P.kind === "sierpinski" || P.kind === "hslide"); } // (hoisted: the camera asks before this line runs)
-    // (Permutle, permutle.mjs: a sliding torus of letters, flat only)
+    // (Permutle, permutle.mjs: a sliding grid of letters, on a torus, a Klein bottle or a projective
+    // plane; flat, and its surface in 3D when that's switched on)
     const isWords = () => isPlanar() && !!P.letters;
-    const has3D = () => !isSier() && !isWords() && !isHSlide() && (!isHyper() || !!hyperShape());
+    const has3D = () => !isSier() && !isHSlide() && (!isHyper() || !!hyperShape());
     // A hyperbolic surface's shape in space (hyper-surface.mjs: a pretzel, the tiles laid on it ahead
     // of time by data/add-shapes.mjs into regular-maps/shapes/, which index.json lists): its mesh and
     // the surface to draw, or null (none kept for it); undefined while it's still to come. load()
@@ -2366,7 +2367,7 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
         }
       }
       // (Permutle without letters, or not a grid of them its size: a new puzzle)
-      if (spec.permutle && !isGrid(spec.letters, spec.n)) { paramVals.letters = newPermutleGrid(spec.n); spec = currentSpec(); }
+      if (spec.permutle && !isGrid(spec.letters, spec.n)) { dealWords(spec); spec = currentSpec(); }
       if (((spec.rule === "hyper" && !isRound(spec)) || spec.rule === "hslide") && !hyperFileFor(spec)) {
         // (its surfaces aren't in yet: fetch them, then come back; the puzzle showing stays till then)
         fetchHyper(spec.N, spec.M).then(() => { load(resetView); renderParams(); if (isCustom()) computeSnaps(); }).catch((err) => console.error(err));
@@ -2632,11 +2633,20 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
     }
     // Permutle's result, as Wordle shares one: the grid's colors (no letters), the moves and time,
     // and a link to the same puzzle, from the same start (its letters as dealt: nothing else)
-    const wordsLink = () => `${location.origin}${location.pathname}?puzzle=permutle&letters=${P.letters.join("")}`;
+    const wordsLink = () => {
+      const flips = flipsText(P.flips);
+      return `${location.origin}${location.pathname}?puzzle=${currentSpec().id}&letters=${P.letters.join("")}${flips ? `&flips=${flips}` : ""}`;
+    };
     function wordsResult() {
       const grid = wordRows(P, state).map((w) => (w ? "🟩" : "⬛").repeat(P.W)).join("\n");
       const n = history.movesDone, time = timer.t ? ` · ${formatTime(timer.ms)}` : "";
-      return `Permutle ${P.W}×${P.H}\n${grid}\n${n === 1 ? "1 move" : `${n} moves`}${time}\n${wordsLink()}`;
+      const variant = currentSpec().variant; // (the twisted surfaces: "(klein bottle)" after the size)
+      return `Permutle ${P.W}×${P.H}${variant ? ` (${variant})` : ""}\n${grid}\n${n === 1 ? "1 move" : `${n} moves`}${time}\n${wordsLink()}`;
+    }
+    // a new Permutle: words dealt on its surface, their letters and how they're mirrored
+    function dealWords(spec) {
+      const d = newPermutleDeal(spec.n, spec.topology);
+      paramVals.letters = d.letters; paramVals.flips = d.flips;
     }
     // The system's share sheet where there is one (phones, Safari, Chrome on a Mac or Windows):
     // the link goes in the text, as Wordle's does, so every app it's sent to keeps it. Elsewhere,
@@ -2653,7 +2663,7 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
     };
     $("scramble").onclick = () => {
       if (!isWords()) { scramble(); return; }
-      paramVals.letters = newPermutleGrid(currentSpec().n);
+      dealWords(currentSpec());
       load(false);
     };
     // Reset goes back one level: after turning a scrambled puzzle, back to the scramble;
@@ -3538,7 +3548,8 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
       planeView.showArrows = !phone.matches; // (on a phone, no arrow buttons: the grid gets their room)
       const r = safeRect(), w = r.right - r.left, h = r.bottom - r.top;
       if (!has3D()) return { flat: r, surface: null }; // (a hyperbolic disk with no 3D view: all but the two-holed surfaces)
-      if (!(viewFlat && view3D)) return { flat: viewFlat ? r : null, surface: view3D ? r : null };
+      // (Permutle's surface alone: room under it for the share button)
+      if (!(viewFlat && view3D)) return { flat: viewFlat ? r : null, surface: view3D ? (isWords() && !viewFlat ? { ...r, bottom: r.bottom - SHARE_ROOM } : r) : null };
       if (w >= h && !phone.matches) { const m = r.left + w / 2; return { flat: { ...r, right: m }, surface: { ...r, left: m } }; }
       // (stacked: the grid gets the height its width calls for, up to 65%; the surface, wider
       // than it is tall, the rest)
@@ -3950,6 +3961,7 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
       else {
         const hints = slide ? null : edgeHints; // (none while a line moves)
         const key = state.join(",") + "|" + [look.labels, look.reflectLabels, look.textures, look.picture ? look.picture.img.src : ""].join()
+          + "|" + (isWords() ? look.rowGlow.map((g) => g.toFixed(2)).join() : "") // (Permutle: its rows' green, fading)
           + "|" + (look.lit ? [...look.lit].join(".") : "")
           + "|" + (hints ? `${hints.x},${hints.y},${hints.edge}` : "");
         if (key !== texKey) { texKey = key; texView.drawBare(P, state, null, { ...look, edgeHints: hints }); surfaceTexture.needsUpdate = true; }
@@ -3975,7 +3987,8 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
       }
       lightFor(camera);
       renderer.setScissorTest(false);
-      if (isPlanar()) renderSolvedSurface(look); // (a tile puzzle's card is always flat: see drawTiles, drawHyper)
+      // (a tile puzzle's card is always flat: see drawTiles, drawHyper; Permutle has none, it'd give its words away)
+      if (isPlanar() && !isWords()) renderSolvedSurface(look);
     }
     // The corner card, with the 3D view on: the solved surface, turned the same way as the
     // main view, drawn into the card's square with the card's camera (like the 3D puzzles').
@@ -4498,6 +4511,10 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
           const left = `${Math.round(planeView.ox + (P.W * c) / 2)}px`, top = `${Math.round(planeView.oy + (P.H + planeView.band()) * c + 10)}px`;
           if (b.left !== left || b.top !== top) Object.assign(b, { left, top });
         }
+      } else if (isWords() && reg.surface) {
+        // (the 3D surface alone: the share button centered under it)
+        const b = $("shareWords").style, left = `${Math.round((reg.surface.left + reg.surface.right) / 2)}px`, top = `${Math.round(reg.surface.bottom + 10)}px`;
+        if (b.left !== left || b.top !== top) Object.assign(b, { left, top });
       }
       if (reg.surface && surfaceMesh) renderSurface(reg.surface, slide, look); // (the card too: the solved surface)
       placeSplit();
@@ -4751,8 +4768,14 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
       }
       if (!showAxes) q.set("axes", "off");
       if (rearView !== rearDefault()) q.set("rear", rearView ? "on" : "off");
-      if (isWords()) q.set("letters", spec.letters.toUpperCase()); // (its letters as dealt: the whole puzzle)
-      else if (isHSlide()) { if (!showLabels) q.set("labels", "off"); }
+      if (isWords()) {
+        // (its letters as dealt, and how they're mirrored: the whole puzzle)
+        q.set("letters", spec.letters.toUpperCase());
+        if (flipsText(P.flips)) q.set("flips", flipsText(P.flips));
+        if (shapeId() !== P.topology) q.set("shape", shapeId());
+        if (!viewFlat) q.set("flat", "off");
+        if (view3D) q.set("3d", "on");
+      } else if (isHSlide()) { if (!showLabels) q.set("labels", "off"); }
       else if (isPlanar()) {
         if (planarTextures) q.set("textures", "on");
         if (shapeId() !== P.topology) q.set("shape", shapeId());
@@ -4791,7 +4814,10 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
           const n = Math.round(Number(q.get("size")));
           if (!spec.fixed && q.has("size") && Number.isFinite(n)) size = snapSize(spec, n, 1);
           // (a grid of letters says its own size; load checks they're a grid)
-          if (spec.permutle && q.has("letters")) { paramVals.letters = q.get("letters"); const n = gridSize(paramVals.letters); if (n) paramVals.n = n; }
+          if (spec.permutle && q.has("letters")) {
+            paramVals.letters = q.get("letters"); paramVals.flips = q.get("flips") ?? "";
+            const n = gridSize(paramVals.letters); if (n) paramVals.n = n;
+          }
         }
       }
       const off = (k) => q.get(k) === "off", on = (k) => q.get(k) === "on";
@@ -5704,8 +5730,8 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
         v.dispose();
         return (nxThumbs[spec.id] = cv.toDataURL());
       }
-      if (spec.permutle) {
-        // a grid of words, every row green
+      if (spec.permutle && spec.topology === "torus") {
+        // a grid of words, every row green (on the twisted surfaces: wrapped on the surface, below)
         const Q = buildPermutle({ ...spec, letters: "SLIDEEVERYROUNDAGAINSOLVE" }), v = new PlanarView(cv);
         v.showArrows = false;
         v.layout(Q, { left: 6, top: 6, right: S - 6, bottom: S - 6 });
@@ -5730,9 +5756,9 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
       if (spec.rule === "planar") {
         // the surface, with the solved grid wrapped on it (as the 3D view draws it)
         const tex = document.createElement("canvas"), topology = spec.topology;
-        const Q = buildPlanar(spec), C = 128;
+        const Q = spec.permutle ? buildPermutle({ ...spec, letters: "SLIDEEVERYROUNDAGAINSOLVE" }) : buildPlanar(spec), C = 128;
         tex.width = Q.W * C; tex.height = Q.H * C;
-        new PlanarView(tex).drawBare(Q, solvedPlanarState(Q), null, { labels: false, textures: false });
+        new PlanarView(tex).drawBare(Q, solvedPlanarState(Q), null, { labels: false, textures: false, glowAll: 1 });
         const N = 90, pos = [], uv = [], idx = [];
         for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
           pos.push(...surfacePoint(topology, i / N, j / N)); uv.push(i / N, 1 - j / N);
@@ -6085,7 +6111,8 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
             ? { hslide: true, M: P.M, surface: P.spec.surface, squares: P.n, pieces: P.n, rows: P.rows.length, rowLength: P.rows[0].L, labels: showLabels, picture: !!hslidePicture(),
                 sizes: hslideSurfaces(hyperFileFor(P.spec)).map((s) => s.tiles), panned: hslideView.start ? hslideView.start.e !== 0 || Math.hypot(...mobius.apply(hslideView.start.m, [0, 0])) > 1e-6 : false }
             : isWords()
-            ? { permutle: true, width: P.W, height: P.H, pieces: P.n, letters: P.letters.join(""), rows: Array.from({ length: P.H }, (_, y) => rowText(P, state, y)), wordRows: wordRows(P, state), surface3D: has3D() }
+            ? { permutle: true, width: P.W, height: P.H, topology: P.topology, pieces: P.n, letters: P.letters.join(""), flips: flipsText(P.flips), rows: Array.from({ length: P.H }, (_, y) => rowText(P, state, y)), wordRows: wordRows(P, state),
+                surface3D: has3D(), views: { flat: viewFlat, surface: view3D } }
             : isPlanar()
             ? { planar: true, width: P.W, height: P.H, topology: P.topology, pieces: P.n, labels: showLabels, reflectLabels, planarTextures, picture: usePicture && !!planarPicture,
                 views: { flat: viewFlat, surface: view3D }, shape: shapeId() }

@@ -43,3 +43,33 @@ test("a new puzzle is n words' letters, slid apart so no row is a word, at every
     assert.ok(!wordRows(P, solvedPlanarState(P)).some(Boolean), `${n}: ${P.letters.join("")}`);
   }
 });
+
+test("a mirrored letter reads as the letter it looks like, or as nothing", async () => {
+  const { readLetter } = await import("./permutle.mjs");
+  const { MX, MY } = await import("./planar.mjs");
+  assert.equal(readLetter("A", 0), "A");
+  for (const c of "AHIMOTUVWXY") assert.equal(readLetter(c, MX), c, c);
+  assert.equal(readLetter("L", MX), "J"); assert.equal(readLetter("J", MX), "L");
+  for (const c of "BCDEHIKOX") assert.equal(readLetter(c, MY), c, c);
+  assert.equal(readLetter("M", MY), "W"); assert.equal(readLetter("W", MY), "M");
+  for (const c of "HINOSXZ") assert.equal(readLetter(c, MX | MY), c, c);
+  assert.equal(readLetter("M", MX | MY), "W");
+  for (const [c, o] of [["E", MX], ["T", MY], ["A", MY], ["L", MY], ["S", MX], ["E", MX | MY]]) assert.equal(readLetter(c, o), null, `${c} ${o}`);
+});
+
+test("on the twisted surfaces, a deal carries each tile's mirroring, and the rows read it", async () => {
+  const { newPermutleDeal, isFlips } = await import("./permutle.mjs");
+  const { MX } = await import("./planar.mjs");
+  for (const topology of ["klein", "rp2"]) for (let k = 0; k < 10; k++) {
+    const d = newPermutleDeal(4, topology, Math.random, ["lame", "jolt", "what", "exit"]);
+    assert.deepEqual([...d.letters].sort(), [..."LAMEJOLTWHATEXIT"].sort());
+    assert.ok(d.flips === "" || isFlips(d.flips, 4), d.flips);
+    const P = buildPermutle({ letters: d.letters, flips: d.flips, topology });
+    assert.ok(!wordRows(P, solvedPlanarState(P)).some(Boolean));
+  }
+  // (a tile dealt mirrored reads mirrored; the torus ignores flips)
+  const P = buildPermutle({ letters: "LAMEJOLTWHATEXIT", flips: `${MX}${MX}0000000000${MX}000`, topology: "klein" });
+  assert.deepEqual(rows(P, solvedPlanarState(P)), ["JAME", "JOLT", "WHAT", "?XIT"]);
+  assert.deepEqual(rows(buildPermutle({ letters: "LAMEJOLTWHATEXIT", flips: "1".repeat(16) }), solvedPlanarState(P)), ["LAME", "JOLT", "WHAT", "EXIT"]);
+  assert.equal(newPermutleDeal(4, "torus").flips, "");
+});

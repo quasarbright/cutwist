@@ -15,7 +15,7 @@ test("every puzzle on the shelf loads solved (Permutle dealt), with no errors", 
     const s = await info(page);
     expect(s.id, id).toBe(id);
     expect(s.pieces, id).toBeGreaterThan(0);
-    expect(s.solved, id).toBe(id !== "permutle"); // (Permutle comes up dealt: solved, it would show its words)
+    expect(s.solved, id).toBe(!id.startsWith("permutle")); // (every Permutle comes up dealt: solved, it would show its words)
     expect(s.moves, id).toBe(0);
   }
   await noErrors(errors);

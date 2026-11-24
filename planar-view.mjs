@@ -8,6 +8,7 @@
 // The faint copies around the edges draw the slot they're glued to, mirrored across a
 // flipped seam, so it's visible which edge meets which.
 import { MX, MY, loop, wrap, pieceOf, orientOf } from "./planar.mjs";
+import { readLetter } from "./permutle.mjs";
 
 const GHOST = 0.5; // how far the wrapped-around copies reach past each edge, in cells
 const COORD = 0.45; // the band past that for the board's coordinates (row letters, column numbers)
@@ -15,6 +16,59 @@ const ARROW = 0.75; // the band past that for the arrow buttons
 const LETTER_GAP = 0.15; // (Permutle: the grid to its arrows)
 // Permutle's tiles, as Wordle's: gray, and green in a row that spells a word
 const TILE = [58, 58, 60], WORD_TILE = [83, 141, 78];
+const NO_LETTER = "#ff2d3d"; // (a tile mirrored into no letter: its letter, mirrored, in red)
+
+// Permutle's letters: capitals drawn as strokes in a box (x 0 to 1 across, y 0 to 1 down), so their
+// mirror symmetries are exact, as permutle.mjs's readLetter says: A, H, I, M, O, T, U, V, W, X and Y
+// the same mirrored left to right; B, C, D, E, H, I, K, O and X upside down; H, I, N, O, S, X and Z
+// turned a half turn; J is L mirrored, and W is M upside down. "M x y" starts a stroke, "L x y" draws
+// a line to a point, "E cx cy rx ry a0 a1 [ccw]" an arc of an ellipse (degrees, clockwise on screen
+// from the right, ccw: the other way round).
+const GLYPH_W = 0.46, GLYPH_H = 0.54; // the box, in tiles
+const GLYPHS = {
+  A: "M 0 1 L 0.5 0 L 1 1 M 0.22 0.64 L 0.78 0.64",
+  B: "M 0 0 L 0 1 M 0 0 L 0.6 0 E 0.6 0.25 0.32 0.25 -90 90 L 0 0.5 M 0 0.5 L 0.6 0.5 E 0.6 0.75 0.32 0.25 -90 90 L 0 1",
+  C: "E 0.5 0.5 0.5 0.5 -40 40 ccw",
+  D: "M 0 0 L 0 1 M 0 0 L 0.42 0 E 0.42 0.5 0.58 0.5 -90 90 L 0 1",
+  E: "M 0.95 0 L 0 0 L 0 1 L 0.95 1 M 0 0.5 L 0.75 0.5",
+  F: "M 0.95 0 L 0 0 L 0 1 M 0 0.5 L 0.75 0.5",
+  G: "E 0.5 0.5 0.5 0.5 -40 0 ccw M 0.55 0.5 L 1 0.5",
+  H: "M 0 0 L 0 1 M 1 0 L 1 1 M 0 0.5 L 1 0.5",
+  I: "M 0.5 0 L 0.5 1 M 0.2 0 L 0.8 0 M 0.2 1 L 0.8 1",
+  J: "M 1 0 L 1 1 L 0.12 1",
+  K: "M 0 0 L 0 1 M 0.95 0 L 0 0.5 L 0.95 1",
+  L: "M 0 0 L 0 1 L 0.88 1",
+  M: "M 0 1 L 0 0 L 0.5 0.6 L 1 0 L 1 1",
+  N: "M 0 1 L 0 0 L 1 1 L 1 0",
+  O: "E 0.5 0.5 0.5 0.5 0 360",
+  P: "M 0 1 L 0 0 L 0.55 0 E 0.55 0.27 0.42 0.27 -90 90 L 0 0.54",
+  Q: "E 0.5 0.5 0.5 0.5 0 360 M 0.62 0.72 L 1 1.04",
+  R: "M 0 1 L 0 0 L 0.55 0 E 0.55 0.27 0.42 0.27 -90 90 L 0 0.54 M 0.45 0.54 L 0.95 1",
+  S: "E 0.5 0.25 0.46 0.25 -25 90 ccw E 0.5 0.75 0.46 0.25 -90 155",
+  T: "M 0 0 L 1 0 M 0.5 0 L 0.5 1",
+  U: "M 0 0 L 0 0.6 E 0.5 0.6 0.5 0.4 180 0 ccw L 1 0",
+  V: "M 0 0 L 0.5 1 L 1 0",
+  W: "M 0 0 L 0 1 L 0.5 0.4 L 1 1 L 1 0",
+  X: "M 0 0 L 1 1 M 1 0 L 0 1",
+  Y: "M 0 0 L 0.5 0.5 L 1 0 M 0.5 0.5 L 0.5 1",
+  Z: "M 0 0 L 1 0 L 0 1 L 1 1",
+};
+// stroke letter ch's glyph in a w×h box at the origin (exported for the test that checks the
+// glyphs' symmetries against readLetter)
+export function glyph(ctx, ch, w, h) {
+  const t = (GLYPHS[ch] || "").split(" ");
+  ctx.beginPath();
+  for (let i = 0; i < t.length; ) {
+    const op = t[i++], n = () => Number(t[i++]);
+    if (op === "M") { const x = n(), y = n(); ctx.moveTo(x * w, y * h); }
+    else if (op === "L") { const x = n(), y = n(); ctx.lineTo(x * w, y * h); }
+    else if (op === "E") {
+      const cx = n(), cy = n(), rx = n(), ry = n(), a0 = n(), a1 = n(), ccw = t[i] === "ccw" && !!++i;
+      ctx.ellipse(cx * w, cy * h, rx * w, ry * h, 0, (a0 * Math.PI) / 180, (a1 * Math.PI) / 180, ccw);
+    }
+  }
+  ctx.stroke();
+}
 const TEXTURES = ["plain", "stripes", "grid", "dots", "checker", "wavy", "honeycomb"];
 
 export class PlanarView {
@@ -262,7 +316,7 @@ export class PlanarView {
     const { ctx, P } = this;
     const hx = piece % P.W, hy = Math.floor(piece / P.W);
     const inset = 0.03, r = 0.1; // the gap between neighbors is twice the inset
-    if (P.letters) { this.drawLetter(P.letters[piece], row, look, inset, r); return; }
+    if (P.letters) { this.drawLetter(P.letters[piece], P.flips[piece] ^ orient, row, look, inset, r); return; }
     mirror(ctx, orient);
     ctx.save();
     roundRect(ctx, inset, inset, 1 - 2 * inset, 1 - 2 * inset, r);
@@ -294,20 +348,36 @@ export class PlanarView {
   // A Permutle tile in the unit square: its letter, on gray, or green as far as the row it's in
   // has turned green (look.rowGlow: 0 to 1 per row, eased by the page; no row: look.glowAll).
   // The tile carries its row's green while it slides out of the row. Drawn 100× larger and
-  // scaled down, as the labels are.
-  drawLetter(letter, row, look, inset, r) {
+  // scaled down, as the labels are. o: how it's mirrored (Klein bottle, projective plane): drawn
+  // as the letter it reads as, upright; one that reads as none, mirrored, in red.
+  drawLetter(letter, o, row, look, inset, r) {
     const { ctx } = this, K = 100;
     const g = row !== null && look.rowGlow ? look.rowGlow[row] ?? 0 : look.glowAll ?? 0;
     const mix = TILE.map((v, i) => Math.round(v + (WORD_TILE[i] - v) * g));
     roundRect(ctx, inset, inset, 1 - 2 * inset, 1 - 2 * inset, r);
     ctx.fillStyle = `rgb(${mix.join(",")})`;
     ctx.fill();
+    // (the torus never mirrors a tile: its letters are plain text)
+    if (!this.P.T.x && !this.P.T.y) {
+      ctx.save();
+      ctx.scale(1 / K, 1 / K);
+      ctx.font = `700 ${K * 0.56}px "Helvetica Neue", Arial, sans-serif`;
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillStyle = "#f8f8f8";
+      ctx.fillText(letter, K * 0.5, K * 0.54);
+      ctx.restore();
+      return;
+    }
+    // (the twisted surfaces: the tile's own letter, mirrored as the tile is, in the stroke glyphs,
+    // whose symmetries are exact, so a mirrored A is an A and a mirrored L is a J; red when it
+    // reads as no letter)
     ctx.save();
+    mirror(ctx, o);
+    ctx.translate(0.5 - GLYPH_W / 2, 0.5 - GLYPH_H / 2);
     ctx.scale(1 / K, 1 / K);
-    ctx.font = `700 ${K * 0.56}px "Helvetica Neue", Arial, sans-serif`;
-    ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    ctx.fillStyle = "#f8f8f8";
-    ctx.fillText(letter, K * 0.5, K * 0.54);
+    ctx.lineWidth = K * 0.085; ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.strokeStyle = readLetter(letter, o) ? "#f8f8f8" : NO_LETTER;
+    glyph(ctx, letter, GLYPH_W * K, GLYPH_H * K);
     ctx.restore();
   }
 
