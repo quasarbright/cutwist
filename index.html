@@ -851,7 +851,7 @@
     import { PIECE_LIMITS, TooManyPieces } from "./budget.mjs";
     import { SIER_PRESETS, buildSier, solvedSierState, applySierMove, inverseSierMove, isSierSolved, sierScrambleMoves } from "./sierpinski.mjs";
     import { SierView, cornersOf as sierCorners, centerOf as sierCenter, SIER_COLORS } from "./sierpinski-view.mjs";
-    import { JULIA_PRESETS, buildJulia, solvedJuliaState, applyJuliaMove, inverseJuliaMove, isJuliaSolved, juliaScrambleMoves } from "./julia.mjs";
+    import { JULIA_PRESETS, buildJulia, solvedJuliaState, applyJuliaMove, inverseJuliaMove, isJuliaSolved, juliaScrambleMoves, nodeAt as juliaNodeAt } from "./julia.mjs";
     import { JuliaView, juliaColor } from "./julia-view.mjs";
     import { surfaceMesh as hyperSurfaceMesh, implicitSurface, unpackShape } from "./hyper-surface.mjs";
     import { buildSphere, isSpherical, sphereGeometry, regionShape, sphereStats, sphereSnapCandidates, sphereCountBreaks, SPHERE_RADIUS_RANGE, ROUND_PRESETS, roundCuts, sphereRegularTrims } from "./sphere.mjs";
@@ -1582,7 +1582,7 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
         : isPlanar() ? "drag a row or column to slide it"
         : isHSlide() ? `drag a square along its row · ${matchMedia("(pointer: coarse)").matches ? "two fingers" : "right-drag"} to move the view`
         : isSier() ? "drag a circle · tap a dot or ± to zoom"
-        : isJulia() ? "drag round a ring, or tap it, to turn the blobs at that junction"
+        : isJulia() ? `drag round a ring, or tap it, to turn its arms · ${matchMedia("(pointer: coarse)").matches ? "pinch" : "scroll"} to zoom`
         // (what each kind's own input does: a circle's middle is a tile's, a corner's or an edge's;
         // a 3D view turns by a drag off the puzzle; the hyperbolic surface's turns are on its disk)
         : isTiles() ? `drag a circle · tap a middle${view3D ? " · drag outside to rotate" : ""}`
@@ -2437,6 +2437,7 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
       hsDrag = null;
       if (isHSlide() && resetView) hslideView.recenter();
       if (isMandel() && resetView) mandelView.resetView();
+      if (isJulia() && resetView) juliaView.resetView();
       showViews(resetView);
       renderShapeChoice();
       planeBox = "";
@@ -4636,7 +4637,7 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
         if (mid !== null && mid !== undefined && (e.button === 0 || e.button === 2)) turnTile({ axis: mid, layer: 0, q: e.button === 0 ? 1 : -1 });
         return;
       }
-      if (isMandel() && mandelPanDown(e)) return;
+      if (zoomView() && mandelPanDown(e)) return;
       if (!isPlanar() || pdrag) return;
       const a = pv().arrowAt(e.clientX, e.clientY);
       if (a) { slideLine({ axis: a.axis, layer: a.layer, q: a.q }); return; }
@@ -4669,8 +4670,8 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
         tilePointer = tileView.shows(e.clientX, e.clientY) ? { at, real: true, cursor: plane.style.cursor } : null;
         return;
       }
+      if (zoomView() && mandelPanMove(e)) return;
       if (!isPlanar()) return;
-      if (isMandel() && mandelPanMove(e)) return;
       if (!pdrag) {
         hoverArrow = pv().arrowAt(e.clientX, e.clientY);
         plane.style.cursor = hoverArrow ? "pointer" : pv().cellAt(e.clientX, e.clientY) ? "grab" : "";
@@ -4689,8 +4690,10 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
       }
       if (anim && anim.live) anim.theta = isMandel() ? mandelView.dragAmount(pdrag, e.clientX, e.clientY) : (pdrag.axis === 0 ? dx : dy) / planeView.cell;
     });
-    // The Mandelbrot puzzle's view: scroll or pinch to zoom; right-drag (shift-drag), or two fingers,
-    // to move it; double-click to fit the set again. A second finger down ends any slide.
+    // The Mandelbrot and Julia puzzles' views: scroll or pinch to zoom; right-drag (shift-drag), or two
+    // fingers, to move it (the Julia puzzle: a drag off its rings, too); double-click to fit the set
+    // again. A second finger down ends any slide.
+    const zoomView = () => (isMandel() ? mandelView : isJulia() ? juliaView : null);
     const mTouches = new Map();
     let mpan = null; // { id } (a right-drag) or { two: true } (two fingers), and the last point and spread
     const mMid = () => { const [a, b] = [...mTouches.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) }; };
@@ -4699,13 +4702,14 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
         mTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
         if (mTouches.size === 2) {
           try { plane.setPointerCapture(e.pointerId); } catch {}
-          if (anim && anim.live) { anim.theta = 0; releaseSlide(); }
-          pdrag = null;
+          if (anim && anim.live) { anim.theta = 0; if (isJulia()) releaseTileDrag(); else releaseSlide(); }
+          pdrag = null; juliaPress = null;
           mpan = { two: true, last: mMid() };
           return true;
         }
       }
-      if (e.button === 2 || (e.button === 0 && e.shiftKey)) {
+      const onRing = isJulia() && juliaView.junctionAt(e.clientX, e.clientY);
+      if (!onRing && (e.button === 2 || (e.button === 0 && (e.shiftKey || isJulia())))) {
         try { plane.setPointerCapture(e.pointerId); } catch {}
         mpan = { id: e.pointerId, last: { x: e.clientX, y: e.clientY } };
         plane.style.cursor = "move";
@@ -4719,11 +4723,11 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
       if (mpan.two) {
         if (mTouches.size < 2) return true;
         const m = mMid();
-        mandelView.panBy(m.x - mpan.last.x, m.y - mpan.last.y);
-        if (mpan.last.d > 0) mandelView.zoomAt(m.x, m.y, m.d / mpan.last.d);
+        zoomView().panBy(m.x - mpan.last.x, m.y - mpan.last.y);
+        if (mpan.last.d > 0) zoomView().zoomAt(m.x, m.y, m.d / mpan.last.d);
         mpan.last = m;
       } else if (e.pointerId === mpan.id) {
-        mandelView.panBy(e.clientX - mpan.last.x, e.clientY - mpan.last.y);
+        zoomView().panBy(e.clientX - mpan.last.x, e.clientY - mpan.last.y);
         mpan.last = { x: e.clientX, y: e.clientY };
       }
       return true;
@@ -4735,14 +4739,14 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
       return true;
     }
     plane.addEventListener("wheel", (e) => {
-      if (!isMandel()) return;
+      if (!zoomView()) return;
       e.preventDefault();
       // (a trackpad pinch comes as a wheel with ctrl held: finer steps)
-      mandelView.zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)));
+      zoomView().zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)));
     }, { passive: false });
-    plane.addEventListener("dblclick", () => { if (isMandel()) mandelView.resetView(); });
+    plane.addEventListener("dblclick", (e) => { if (zoomView() && !(isJulia() && juliaView.junctionAt(e.clientX, e.clientY))) zoomView().resetView(); });
     function endPlanarDrag(e) {
-      if (isMandel() && mandelPanUp(e)) return;
+      if (zoomView() && mandelPanUp(e)) return;
       if (edDrag) { edUp(e); return; }
       if (tdrag && e.pointerId === tdrag.id) {
         // (let go: an open hand again, over the circle it's still on)
@@ -5686,7 +5690,7 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
       }
       if (isJulia()) {
         // a junction's turn: a pie of its blobs' home colors, ′ when clockwise, the steps after
-        const ord = P.q, q = signedQ(((m.q % ord) + ord) % ord, ord), colors = P.junctions[m.axis].blobs.map((b) => juliaColor(P, b.pos)), k = colors.length;
+        const J = P.junctions[m.axis], ord = J.order, q = signedQ(((m.q % ord) + ord) % ord, ord), colors = J.branches.map((id) => juliaColor(P, id)), k = colors.length;
         const dot = document.createElement("i");
         dot.style.background = `conic-gradient(${colors.map((c, j) => `${c} ${(j * 360) / k}deg ${((j + 1) * 360) / k}deg`).join(", ")})`;
         el.append(dot);
@@ -6363,7 +6367,8 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
       mandelView() { return { zoom: mandelView.zoom, center: mandelView.center }; },
       // (the Julia puzzle: each junction's ring on screen, and the position drawn at a point)
       juliaRings() { juliaView.layout(P, viewRegions().flat); return juliaView.rings(); },
-      juliaPositionAt(x, y) { return juliaView.positionAt(x, y); },
+      juliaPositionAt(x, y) { return juliaNodeAt(P, ...juliaView.toPlane(x, y)); },
+      juliaView() { return { zoom: juliaView.zoom, center: juliaView.center }; },
       // where grid cell (x, y) shows on the 3D surface, at fraction (fx, fy) across it, in CSS
       // px; null when that spot is hidden (facing away, or behind another part of the surface)
       surfacePoint(x, y, fx = 0.5, fy = 0.5) {

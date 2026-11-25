@@ -13,7 +13,8 @@
 // numbers: the escape bands' edges), angle coordinate u = W·angle/2π. No drawing here.
 
 export const MANDEL_PRESETS = [{
-  id: "mandelbrot", name: "Mandelbrot", rule: "planar", mandel: true, secret: true, topology: "torus",
+  // (on the shelf for now: Mike wants it secret again, secret: true, before he's done with it)
+  id: "mandelbrot", name: "Mandelbrot", rule: "planar", mandel: true, topology: "torus",
   size: 2, fixed: true, noCustom: true, width: 8, height: 4,
   params: [
     { key: "width", label: "sectors", min: 2, max: 32, title: "how many sectors around the set" },

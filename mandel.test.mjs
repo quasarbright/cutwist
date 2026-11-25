@@ -29,5 +29,5 @@ test("a band is a row on a modulus: bands H apart are the same row", () => {
   assert.equal(cellOf(P, 0.3, 5.5).y, 1);
   assert.equal(cellOf(P, 0.3, -2.5).y, 1);
   assert.equal(cellOf(P, 0.999999, 0).x, 7);
-  assert.ok(MANDEL_PRESETS[0].secret);
+  assert.equal(MANDEL_PRESETS[0].id, "mandelbrot"); // (on the shelf for now; secret again later)
 });

@@ -1,15 +1,12 @@
-// The Mandelbrot puzzle (mandel.mjs): secret (only a link opens it), a sliding torus drawn around the
-// set, a band dragged around it slides a row and a sector dragged in or out slides a column.
+// The Mandelbrot puzzle (mandel.mjs): a sliding torus drawn around the set, a band dragged around it
+// slides a row and a sector dragged in or out slides a column. (On the shelf for now; Mike wants it
+// secret again later: then put back the check that it isn't on the shelf till a link opens it.)
 import { test, expect } from "@playwright/test";
 import { open, info, noErrors } from "./helpers.mjs";
 
 const shelfIds = (page) => page.$$eval(".nx-card", (cs) => cs.map((c) => c.dataset.id));
 
-test("it's secret: not on the shelf, until a link opens it, then next to the Sierpinski puzzle", async ({ page }) => {
-  await open(page);
-  await page.click(".nx-pick");
-  expect(await shelfIds(page)).not.toContain("mandelbrot");
-  await page.keyboard.press("Escape");
+test("it opens by link, and it's on the shelf next to the Sierpinski puzzle", async ({ page }) => {
   const errors = await open(page, "?puzzle=mandelbrot");
   await page.waitForFunction(() => window.cutwist.info().id === "mandelbrot");
   const s = await info(page);
