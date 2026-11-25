@@ -68,3 +68,26 @@ test("the set itself isn't a cell, and it scrambles, and resets to solved", asyn
   expect((await info(page)).solved).toBe(true);
   await noErrors(errors);
 });
+
+test("scrolling zooms in about the pointer, right-drag moves the view, a double-click fits the set again", async ({ page }) => {
+  const errors = await open(page, "?puzzle=mandelbrot");
+  await page.waitForFunction(() => window.cutwist.info().id === "mandelbrot");
+  const at = await page.evaluate(() => window.cutwist.cellCenter(2, 1));
+  const before = await page.evaluate(({ x, y }) => window.cutwist.mandelCell(x, y), at);
+  await page.mouse.move(at.x, at.y);
+  for (let k = 0; k < 6; k++) await page.mouse.wheel(0, -200);
+  await page.waitForTimeout(400); // (a frame or two: the view worked out again)
+  // (the point under the pointer stays put: still the same cell)
+  expect(await page.evaluate(({ x, y }) => window.cutwist.mandelCell(x, y), at)).toEqual(before);
+  const zoomed = await page.evaluate(() => window.cutwist.mandelView());
+  expect(zoomed.zoom).toBeGreaterThan(3);
+  await page.mouse.down({ button: "right" });
+  await page.mouse.move(at.x - 100, at.y, { steps: 4 });
+  await page.mouse.up({ button: "right" });
+  const panned = await page.evaluate(() => window.cutwist.mandelView());
+  expect(panned.center.x).toBeGreaterThan(zoomed.center.x);
+  expect((await info(page)).moves).toBe(0); // (moving the view isn't a move)
+  await page.mouse.dblclick(at.x, at.y);
+  expect(await page.evaluate(() => window.cutwist.mandelView())).toEqual({ zoom: 1, center: null });
+  await noErrors(errors);
+});

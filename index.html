@@ -1568,7 +1568,7 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
         : history.length ? n
         : scrambled && !idle ? "scrambling…"
         : scrambled ? (isSier() ? "scrambled · drag a circle to turn it" : isMandel() ? "scrambled · drag a band around or a sector in" : isHSlide() ? "scrambled · drag a square along its row" : isWords() ? "make every row a word · drag a row or column" : isPlanar() ? "scrambled · drag a row or column" : isTiles() || isHyper() || isSphere() ? "scrambled · drag a circle to turn it" : "scrambled · drag a sticker to turn")
-        : isMandel() ? "drag a band around the set, or a sector in or out"
+        : isMandel() ? `drag a band around the set, or a sector in · ${matchMedia("(pointer: coarse)").matches ? "pinch" : "scroll"} to zoom`
         : isPlanar() ? "drag a row or column to slide it"
         : isHSlide() ? `drag a square along its row · ${matchMedia("(pointer: coarse)").matches ? "two fingers" : "right-drag"} to move the view`
         : isSier() ? "drag a circle · tap a dot or ± to zoom"
@@ -2425,6 +2425,7 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
       if (isHyper() && resetView) hyperView.recenter();
       hsDrag = null;
       if (isHSlide() && resetView) hslideView.recenter();
+      if (isMandel() && resetView) mandelView.resetView();
       showViews(resetView);
       renderShapeChoice();
       planeBox = "";
@@ -4534,7 +4535,8 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
       if (!card.hidden) {
         const dpr = pixelRatio();
         if (card.width !== Math.round(card.clientWidth * dpr)) { card.width = Math.round(card.clientWidth * dpr); card.height = Math.round(card.clientHeight * dpr); }
-        (isMandel() ? refMandelView : refView).drawSolvedCard(P, look);
+        if (isMandel()) refMandelView.drawSolvedCard(P, look, 0, mandelView.region()); // (all of what the view shows)
+        else refView.drawSolvedCard(P, look);
       }
     }
     plane.addEventListener("pointerdown", (e) => {
@@ -4560,6 +4562,7 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
         if (mid !== null && mid !== undefined && (e.button === 0 || e.button === 2)) turnTile({ axis: mid, layer: 0, q: e.button === 0 ? 1 : -1 });
         return;
       }
+      if (isMandel() && mandelPanDown(e)) return;
       if (!isPlanar() || pdrag) return;
       const a = pv().arrowAt(e.clientX, e.clientY);
       if (a) { slideLine({ axis: a.axis, layer: a.layer, q: a.q }); return; }
@@ -4593,6 +4596,7 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
         return;
       }
       if (!isPlanar()) return;
+      if (isMandel() && mandelPanMove(e)) return;
       if (!pdrag) {
         hoverArrow = pv().arrowAt(e.clientX, e.clientY);
         plane.style.cursor = hoverArrow ? "pointer" : pv().cellAt(e.clientX, e.clientY) ? "grab" : "";
@@ -4611,7 +4615,60 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
       }
       if (anim && anim.live) anim.theta = isMandel() ? mandelView.dragAmount(pdrag, e.clientX, e.clientY) : (pdrag.axis === 0 ? dx : dy) / planeView.cell;
     });
+    // The Mandelbrot puzzle's view: scroll or pinch to zoom; right-drag (shift-drag), or two fingers,
+    // to move it; double-click to fit the set again. A second finger down ends any slide.
+    const mTouches = new Map();
+    let mpan = null; // { id } (a right-drag) or { two: true } (two fingers), and the last point and spread
+    const mMid = () => { const [a, b] = [...mTouches.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) }; };
+    function mandelPanDown(e) {
+      if (e.pointerType === "touch") {
+        mTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (mTouches.size === 2) {
+          try { plane.setPointerCapture(e.pointerId); } catch {}
+          if (anim && anim.live) { anim.theta = 0; releaseSlide(); }
+          pdrag = null;
+          mpan = { two: true, last: mMid() };
+          return true;
+        }
+      }
+      if (e.button === 2 || (e.button === 0 && e.shiftKey)) {
+        try { plane.setPointerCapture(e.pointerId); } catch {}
+        mpan = { id: e.pointerId, last: { x: e.clientX, y: e.clientY } };
+        plane.style.cursor = "move";
+        return true;
+      }
+      return !!mpan;
+    }
+    function mandelPanMove(e) {
+      if (mTouches.has(e.pointerId)) mTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (!mpan) return false;
+      if (mpan.two) {
+        if (mTouches.size < 2) return true;
+        const m = mMid();
+        mandelView.panBy(m.x - mpan.last.x, m.y - mpan.last.y);
+        if (mpan.last.d > 0) mandelView.zoomAt(m.x, m.y, m.d / mpan.last.d);
+        mpan.last = m;
+      } else if (e.pointerId === mpan.id) {
+        mandelView.panBy(e.clientX - mpan.last.x, e.clientY - mpan.last.y);
+        mpan.last = { x: e.clientX, y: e.clientY };
+      }
+      return true;
+    }
+    function mandelPanUp(e) {
+      mTouches.delete(e.pointerId);
+      if (!mpan) return false;
+      if (mpan.two ? mTouches.size < 2 : e.pointerId === mpan.id) { mpan = null; plane.style.cursor = ""; }
+      return true;
+    }
+    plane.addEventListener("wheel", (e) => {
+      if (!isMandel()) return;
+      e.preventDefault();
+      // (a trackpad pinch comes as a wheel with ctrl held: finer steps)
+      mandelView.zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)));
+    }, { passive: false });
+    plane.addEventListener("dblclick", () => { if (isMandel()) mandelView.resetView(); });
     function endPlanarDrag(e) {
+      if (isMandel() && mandelPanUp(e)) return;
       if (edDrag) { edUp(e); return; }
       if (tdrag && e.pointerId === tdrag.id) {
         // (let go: an open hand again, over the circle it's still on)
@@ -5755,7 +5812,9 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
       }
       if (spec.mandel) {
         // the set, solved
-        new MandelView(cv).drawSolvedCard(buildPlanar(spec), {}, 4);
+        const v = new MandelView(cv);
+        v.sync = true;
+        v.drawSolvedCard(buildPlanar(spec), {}, 4);
         return (nxThumbs[spec.id] = cv.toDataURL());
       }
       if (spec.rule === "sierpinski") {
@@ -6212,6 +6271,7 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
       cellCenter(x, y) { pv().layout(P, viewRegions().flat); return pv().cellCenter(x, y); },
       // (the Mandelbrot puzzle: the cell drawn at a point, and which way a drag from there would slide)
       mandelCell(x, y) { return mandelView.cellAt(x, y); },
+      mandelView() { return { zoom: mandelView.zoom, center: mandelView.center }; },
       // where grid cell (x, y) shows on the 3D surface, at fraction (fx, fy) across it, in CSS
       // px; null when that spot is hidden (facing away, or behind another part of the surface)
       surfacePoint(x, y, fx = 0.5, fy = 0.5) {

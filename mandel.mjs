@@ -29,12 +29,12 @@ const TAU = 2 * Math.PI, ESCAPE = 1e10, MAX_ITER = 600;
 
 // One point c: { u (0 to 1, the external angle in turns), v (band coordinate), g (|∇G|/G ln 2:
 // how fast v changes, per unit of the plane) }, or null inside the set (or too close to tell).
-export function fieldAt(cx, cy) {
+export function fieldAt(cx, cy, maxIter = MAX_ITER) {
   // (the main cardioid and the period-2 bulb: inside, no need to iterate)
   const q = (cx - 0.25) ** 2 + cy * cy;
   if (q * (q + (cx - 0.25)) <= 0.25 * cy * cy || (cx + 1) ** 2 + cy * cy <= 0.0625) return null;
   let zx = cx, zy = cy, dx = 1, dy = 0, ang = Math.atan2(cy, cx), w = 0.5;
-  for (let n = 0; n < MAX_ITER; n++) {
+  for (let n = 0; n < maxIter; n++) {
     const r2 = zx * zx + zy * zy;
     if (r2 > ESCAPE * ESCAPE) {
       const lr = Math.log(r2) / 2, G = lr / 2 ** n;
@@ -59,18 +59,24 @@ export function fieldAt(cx, cy) {
 // The field over a w×h pixel box showing the plane from (x0, y1) at its top-left, `px` plane
 // units per pixel: Float32Arrays U (angle, turns), V (band coordinate) and Gr (how many bands a
 // pixel spans), NaN inside the set.
-export function mandelField(w, h, x0, y1, px) {
-  const U = new Float32Array(w * h), V = new Float32Array(w * h), Gr = new Float32Array(w * h);
-  for (let j = 0; j < h; j++) {
+// maxIter: how long an orbit may take to escape before the point counts as in the set (more,
+// zoomed in, where the points near the set take longer). Rows j0 to j1 only, into `into` (a field
+// the same size, filled a few rows at a time so a big one needn't stall a frame).
+export function mandelField(w, h, x0, y1, px, maxIter = MAX_ITER, j0 = 0, j1 = h, into = null) {
+  const f = into || { w, h, x0, y1, px, U: new Float32Array(w * h), V: new Float32Array(w * h), Gr: new Float32Array(w * h) };
+  const { U, V, Gr } = f;
+  for (let j = j0; j < j1; j++) {
     const cy = y1 - (j + 0.5) * px;
     for (let i = 0; i < w; i++) {
-      const k = j * w + i, f = fieldAt(x0 + (i + 0.5) * px, cy);
-      if (f) { U[k] = f.u; V[k] = f.v; Gr[k] = f.g * px; }
+      const k = j * w + i, p = fieldAt(x0 + (i + 0.5) * px, cy, maxIter);
+      if (p) { U[k] = p.u; V[k] = p.v; Gr[k] = p.g * px; }
       else U[k] = V[k] = Gr[k] = NaN;
     }
   }
-  return { w, h, U, V, Gr };
+  return f;
 }
+// how many steps to allow at a zoom (1: the whole set in view)
+export const itersFor = (zoom) => Math.round(MAX_ITER + 250 * Math.max(0, Math.log2(zoom)));
 
 // The cell at a point of the field: { x (sector), y (row), band (the band, not wrapped) }
 export function cellOf(P, u, v) {
