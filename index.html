@@ -851,6 +851,8 @@
     import { PIECE_LIMITS, TooManyPieces } from "./budget.mjs";
     import { SIER_PRESETS, buildSier, solvedSierState, applySierMove, inverseSierMove, isSierSolved, sierScrambleMoves } from "./sierpinski.mjs";
     import { SierView, cornersOf as sierCorners, centerOf as sierCenter, SIER_COLORS } from "./sierpinski-view.mjs";
+    import { JULIA_PRESETS, buildJulia, solvedJuliaState, applyJuliaMove, inverseJuliaMove, isJuliaSolved, juliaScrambleMoves } from "./julia.mjs";
+    import { JuliaView, juliaColor } from "./julia-view.mjs";
     import { surfaceMesh as hyperSurfaceMesh, implicitSurface, unpackShape } from "./hyper-surface.mjs";
     import { buildSphere, isSpherical, sphereGeometry, regionShape, sphereStats, sphereSnapCandidates, sphereCountBreaks, SPHERE_RADIUS_RANGE, ROUND_PRESETS, roundCuts, sphereRegularTrims } from "./sphere.mjs";
 
@@ -1416,15 +1418,17 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
     const isSphere = () => !!P && P.kind === "sphere";
     // (the Sierpinski puzzle, sierpinski.mjs: flat, drawn by sierpinski-view.mjs; no 3D view)
     const isSier = () => !!P && P.kind === "sierpinski";
+    // (the Julia puzzle, julia.mjs: a Julia set's blobs turned round its junctions, drawn by julia-view.mjs; no 3D view)
+    const isJulia = () => !!P && P.kind === "julia";
     // (sliding squares on a hyperbolic surface, hslide.mjs: drawn in the Poincaré disk; no 3D view)
     const isHSlide = () => !!P && P.kind === "hslide";
-    function isFlat() { return !!P && (P.kind === "planar" || P.kind === "tiles" || P.kind === "hyper" || P.kind === "sierpinski" || P.kind === "hslide"); } // (hoisted: the camera asks before this line runs)
+    function isFlat() { return !!P && (P.kind === "planar" || P.kind === "tiles" || P.kind === "hyper" || P.kind === "sierpinski" || P.kind === "hslide" || P.kind === "julia"); } // (hoisted: the camera asks before this line runs)
     // (Permutle, permutle.mjs: a sliding grid of letters, on a torus, a Klein bottle or a projective
     // plane; flat, and its surface in 3D when that's switched on)
     const isWords = () => isPlanar() && !!P.letters;
     // (the Mandelbrot puzzle, mandel.mjs: a sliding torus drawn around the set by mandel-view.mjs; no 3D view)
     const isMandel = () => isPlanar() && !!P.spec.mandel;
-    const has3D = () => !isSier() && !isHSlide() && !isMandel() && (!isHyper() || !!hyperShape());
+    const has3D = () => !isSier() && !isJulia() && !isHSlide() && !isMandel() && (!isHyper() || !!hyperShape());
     // A hyperbolic surface's shape in space (hyper-surface.mjs: a pretzel, the tiles laid on it ahead
     // of time by data/add-shapes.mjs into regular-maps/shapes/, which index.json lists): its mesh and
     // the surface to draw, or null (none kept for it); undefined while it's still to come. load()
@@ -1451,11 +1455,11 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
         if (shape) done();
       });
     };
-    const applyAny = (s, m) => (isSier() ? applySierMove(P, s, m) : isHSlide() ? applyHSlideMove(P, s, m) : isPlanar() ? applyPlanarMove(P, s, m) : isTiles() ? applyTileMove(P, s, m) : isHyper() ? applyHyperMove(P, s, m) : applyMove(P, s, m));
-    const inverseAny = (m) => (isSier() ? inverseSierMove(P, m) : isHSlide() ? inverseHSlideMove(P, m) : isPlanar() ? inversePlanarMove(P, m) : isTiles() ? inverseTileMove(P, m) : isHyper() ? inverseHyperMove(P, m) : inverseMove(P, m));
-    const solvedAny = (s) => (isSier() ? isSierSolved(P, s) : isHSlide() ? isHSlideSolved(P, s) : isWords() ? isPermutleSolved(P, s) : isPlanar() ? isPlanarSolved(P, s) : isTiles() ? isTileSolved(P, s) : isHyper() ? isHyperSolved(P, s) : isSolved(P, s));
-    const freshState = () => (isSier() ? solvedSierState(P) : isHSlide() ? solvedHSlideState(P) : isPlanar() ? solvedPlanarState(P) : isTiles() ? solvedTileState(P) : isHyper() ? solvedHyperState(P) : solvedState(P));
-    const randomScramble = () => (isSier() ? sierScrambleMoves(P, undefined, Math.random, state) : isHSlide() ? hslideScrambleMoves(P) : isPlanar() ? planarScrambleMoves(P) : isTiles() ? tileScrambleMoves(P) : isHyper() ? hyperScrambleMoves(P) : scrambleMoves(P, 10 + 3 * P.axes.reduce((s, a) => s + a.layers, 0)));
+    const applyAny = (s, m) => (isJulia() ? applyJuliaMove(P, s, m) : isSier() ? applySierMove(P, s, m) : isHSlide() ? applyHSlideMove(P, s, m) : isPlanar() ? applyPlanarMove(P, s, m) : isTiles() ? applyTileMove(P, s, m) : isHyper() ? applyHyperMove(P, s, m) : applyMove(P, s, m));
+    const inverseAny = (m) => (isJulia() ? inverseJuliaMove(P, m) : isSier() ? inverseSierMove(P, m) : isHSlide() ? inverseHSlideMove(P, m) : isPlanar() ? inversePlanarMove(P, m) : isTiles() ? inverseTileMove(P, m) : isHyper() ? inverseHyperMove(P, m) : inverseMove(P, m));
+    const solvedAny = (s) => (isJulia() ? isJuliaSolved(P, s) : isSier() ? isSierSolved(P, s) : isHSlide() ? isHSlideSolved(P, s) : isWords() ? isPermutleSolved(P, s) : isPlanar() ? isPlanarSolved(P, s) : isTiles() ? isTileSolved(P, s) : isHyper() ? isHyperSolved(P, s) : isSolved(P, s));
+    const freshState = () => (isJulia() ? solvedJuliaState(P) : isSier() ? solvedSierState(P) : isHSlide() ? solvedHSlideState(P) : isPlanar() ? solvedPlanarState(P) : isTiles() ? solvedTileState(P) : isHyper() ? solvedHyperState(P) : solvedState(P));
+    const randomScramble = () => (isJulia() ? juliaScrambleMoves(P) : isSier() ? sierScrambleMoves(P, undefined, Math.random, state) : isHSlide() ? hslideScrambleMoves(P) : isPlanar() ? planarScrambleMoves(P) : isTiles() ? tileScrambleMoves(P) : isHyper() ? hyperScrambleMoves(P) : scrambleMoves(P, 10 + 3 * P.axes.reduce((s, a) => s + a.layers, 0)));
 
     // ---------- turning: animation queue ----------
     // anim is the layer currently turning: { axis, pieces, theta, ... }. A queued turn
@@ -1479,6 +1483,12 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
         const e = queue.shift(), { axis, layer } = e.move, qs = signedTurn(P, e.move.q, axis), fast = queue.length > 1 ? 0.45 : 1;
         anim = { axis, layer, move: e.move, theta: 0, from: 0, to: (qs * TAU) / P.axes[axis].order, t: 0,
                  dur: e.dur ?? (130 + 90 * Math.abs(qs)) * fast, pieces: tilePiecesInLayer(P, state, axis, layer) };
+        return;
+      }
+      if (isJulia()) {
+        // a junction: its blobs round it, counterclockwise for q > 0, the short way
+        const e = queue.shift(), { axis, layer } = e.move, n = P.q, fast = queue.length > 1 ? 0.45 : 1, qs = signedQ(((e.move.q % n) + n) % n, n);
+        anim = { axis, layer, move: e.move, theta: 0, from: 0, to: (qs * TAU) / n, t: 0, dur: e.dur ?? (140 + 100 * Math.abs(qs)) * fast };
         return;
       }
       if (isSier()) {
@@ -1567,11 +1577,12 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
       statusText = solved ? `solved · ${n}`
         : history.length ? n
         : scrambled && !idle ? "scrambling…"
-        : scrambled ? (isSier() ? "scrambled · drag a circle to turn it" : isMandel() ? "scrambled · drag a band around or a sector in" : isHSlide() ? "scrambled · drag a square along its row" : isWords() ? "make every row a word · drag a row or column" : isPlanar() ? "scrambled · drag a row or column" : isTiles() || isHyper() || isSphere() ? "scrambled · drag a circle to turn it" : "scrambled · drag a sticker to turn")
+        : scrambled ? (isJulia() ? "scrambled · drag round a ring to turn its junction" : isSier() ? "scrambled · drag a circle to turn it" : isMandel() ? "scrambled · drag a band around or a sector in" : isHSlide() ? "scrambled · drag a square along its row" : isWords() ? "make every row a word · drag a row or column" : isPlanar() ? "scrambled · drag a row or column" : isTiles() || isHyper() || isSphere() ? "scrambled · drag a circle to turn it" : "scrambled · drag a sticker to turn")
         : isMandel() ? `drag a band around the set, or a sector in · ${matchMedia("(pointer: coarse)").matches ? "pinch" : "scroll"} to zoom`
         : isPlanar() ? "drag a row or column to slide it"
         : isHSlide() ? `drag a square along its row · ${matchMedia("(pointer: coarse)").matches ? "two fingers" : "right-drag"} to move the view`
         : isSier() ? "drag a circle · tap a dot or ± to zoom"
+        : isJulia() ? "drag round a ring, or tap it, to turn the blobs at that junction"
         // (what each kind's own input does: a circle's middle is a tile's, a corner's or an edge's;
         // a 3D view turns by a drag off the puzzle; the hyperbolic surface's turns are on its disk)
         : isTiles() ? `drag a circle · tap a middle${view3D ? " · drag outside to rotate" : ""}`
@@ -2112,7 +2123,7 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
     }
 
     // the menu: the 3D presets, then the sliding ones, then the tile-turning ones
-    const MENU = [...PRESETS, ...PLANAR_PRESETS, ...HSLIDE_PRESETS, ...TILE_PRESETS, ...HYPER_PRESETS, ...ROUND_PRESETS, ...SIER_PRESETS, ...MANDEL_PRESETS, ...PERMUTLE_PRESETS];
+    const MENU = [...PRESETS, ...PLANAR_PRESETS, ...HSLIDE_PRESETS, ...TILE_PRESETS, ...HYPER_PRESETS, ...ROUND_PRESETS, ...SIER_PRESETS, ...MANDEL_PRESETS, ...JULIA_PRESETS, ...PERMUTLE_PRESETS];
     // (a secret puzzle, the Mandelbrot one, is only on the shelf once a link has opened it)
     const secretsShown = new Set(); // (filled by applyURL)
     let presetIdx = 0, size = MENU[0].size;
@@ -2288,7 +2299,7 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
     // (planar puzzles have no limit: their grids' sizes are capped by their steppers)
     // (a test sets smaller limits, before the page loads, to try them on small puzzles)
     if (window.cutwistLimits) Object.assign(PIECE_LIMITS, window.cutwistLimits);
-    const limitType = (spec) => (spec.rule === "planar" || spec.rule === "sierpinski" || spec.rule === "hslide" ? null : spec.rule === "tiles" ? "tiles" : isRound(spec) ? "sphere" : spec.rule === "hyper" ? "hyper" : "solid");
+    const limitType = (spec) => (spec.rule === "planar" || spec.rule === "sierpinski" || spec.rule === "julia" || spec.rule === "hslide" ? null : spec.rule === "tiles" ? "tiles" : isRound(spec) ? "sphere" : spec.rule === "hyper" ? "hyper" : "solid");
     const LIMIT_WHERE = { solid: "a solid", sphere: "a ball", tiles: "a torus", hyper: "a hyperbolic surface" };
     let overLimit = null; // { limit, type }: the design showing in the editor and the link is past it
     let unlimited = false; // (build anyway: no limit till a build comes in under it again)
@@ -2297,7 +2308,7 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
     let shownShape = ""; // the shape of the puzzle up (shapeKey)
     function buildAny(spec, limit, n = size) {
       const opts = { limit };
-      return spec.rule === "sierpinski" ? buildSier(spec) : spec.rule === "hslide" ? buildHSlide(spec, hyperFileFor(spec)) : spec.permutle ? buildPermutle(spec) : spec.rule === "planar" ? buildPlanar(spec) : spec.rule === "tiles" ? buildTiles(spec, opts) : isRound(spec) ? buildSphere(roundSpec(spec), opts)
+      return spec.rule === "julia" ? buildJulia(spec) : spec.rule === "sierpinski" ? buildSier(spec) : spec.rule === "hslide" ? buildHSlide(spec, hyperFileFor(spec)) : spec.permutle ? buildPermutle(spec) : spec.rule === "planar" ? buildPlanar(spec) : spec.rule === "tiles" ? buildTiles(spec, opts) : isRound(spec) ? buildSphere(roundSpec(spec), opts)
         : spec.rule === "hyper" ? buildHyper(withCuts(spec), hyperFileFor(spec), opts) : buildPuzzle(spec, n, opts);
     }
     // everything about a puzzle but its cuts, blacked-out pieces and size: its shape
@@ -2431,7 +2442,7 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
       planeBox = "";
       placeCamera();
       $("reflectRow").hidden = !isPlanar() || !(P.T.x || P.T.y); // a torus never flips anything
-      $("textures").hidden = isPlanar() || isHSlide(); // (planar cells' textures: the view menu's look options)
+      $("textures").hidden = isPlanar() || isHSlide() || isJulia(); // (planar cells' textures: the view menu's look options)
       $("texturesRow").hidden = isHSlide(); // (sliding squares: a picture or the color wheel, no textures)
       showMetrics();
       if (!isFlat()) {
@@ -4127,7 +4138,7 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
       if (!tdrag) return;
       if (anim && anim.live) {
         const step = TAU / P.axes[tdrag.axis].order, qs = Math.round(anim.theta / step);
-        const move = { axis: tdrag.axis, layer: tdrag.layer, q: isHyper() || isSier() ? signedQ(((qs % P.axes[tdrag.axis].order) + P.axes[tdrag.axis].order) % P.axes[tdrag.axis].order, P.axes[tdrag.axis].order) : signedTurn(P, qs, tdrag.axis) };
+        const move = { axis: tdrag.axis, layer: tdrag.layer, q: isHyper() || isSier() || isJulia() ? signedQ(((qs % P.axes[tdrag.axis].order) + P.axes[tdrag.axis].order) % P.axes[tdrag.axis].order, P.axes[tdrag.axis].order) : signedTurn(P, qs, tdrag.axis) };
         Object.assign(anim, { live: false, move, from: anim.theta, to: qs * step, t: 0,
                               dur: 90 + 160 * Math.min(1, Math.abs(qs * step - anim.theta) / step) });
         if (move.q) record([move]);
@@ -4397,6 +4408,60 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
     plane.addEventListener("pointerup", endSierPress);
     plane.addEventListener("pointercancel", endSierPress);
 
+    // ---- the Julia puzzle: JuliaView (julia-view.mjs) draws the set, its pieces and a ring at each
+    // junction. Drag round a ring: its blobs turn under the pointer and snap to whole turns on release
+    // (one move). A tap on a ring turns it a step counterclockwise (right click: clockwise).
+    const juliaView = new JuliaView(plane), refJuliaView = new JuliaView($("refPlane"));
+    let juliaPress = null; // (a press on a ring, not yet a drag: { id, x, y, ring, button })
+    function drawJulia() {
+      const reg = viewRegions();
+      plane.hidden = false;
+      canvas.hidden = true;
+      placePlane(reg.flat);
+      juliaView.origin = { x: reg.flat.left, y: reg.flat.top };
+      juliaView.layout(P, reg.flat);
+      juliaView.draw(state, anim ? { axis: anim.axis, theta: anim.theta } : null, { hover: tdrag ? tdrag.axis : tileHover ? tileHover.axis : null, lit: algLit, litAlpha: litPulse() });
+      placeSplit();
+      const card = $("refPlane"), dpr = pixelRatio();
+      card.hidden = false;
+      if (card.width !== Math.round(card.clientWidth * dpr) || card.height !== Math.round(card.clientHeight * dpr)) { card.width = Math.round(card.clientWidth * dpr); card.height = Math.round(card.clientHeight * dpr); }
+      refJuliaView.drawSolvedCard(P, {}, 6);
+    }
+    plane.addEventListener("pointerdown", (e) => {
+      if (!isJulia() || tdrag || (e.button !== 0 && e.button !== 2)) return;
+      const g = juliaView.junctionAt(e.clientX, e.clientY);
+      if (!g) return;
+      try { plane.setPointerCapture(e.pointerId); } catch {}
+      juliaPress = { id: e.pointerId, x: e.clientX, y: e.clientY, ring: g, button: e.button };
+    });
+    plane.addEventListener("pointermove", (e) => {
+      if (!isJulia()) return;
+      const x = e.clientX, y = e.clientY;
+      if (tdrag) { if (e.pointerId === tdrag.id) dragSierTo(x, y); return; }
+      if (juliaPress && e.pointerId === juliaPress.id) {
+        if (Math.hypot(x - juliaPress.x, y - juliaPress.y) < 6) return; // (a tap, so far)
+        const g = juliaPress.ring;
+        juliaPress = null;
+        flush();
+        startSierDrag({ axis: g.axis, layer: 0, x: g.x, y: g.y }, x, y);
+        tdrag.id = e.pointerId;
+        plane.style.cursor = "grabbing";
+        return;
+      }
+      const g = juliaView.junctionAt(x, y);
+      tileHover = g ? { axis: g.axis, layer: 0 } : null;
+      plane.style.cursor = g ? "grab" : "";
+    });
+    function endJuliaPress(e) {
+      if (!isJulia()) return;
+      if (tdrag && e.pointerId === tdrag.id) { releaseTileDrag(); plane.style.cursor = "grab"; return; }
+      const pr = juliaPress;
+      juliaPress = null;
+      if (pr && pr.id === e.pointerId && e.type !== "pointercancel") turnTile({ axis: pr.ring.axis, layer: 0, q: pr.button === 2 ? -1 : 1 });
+    }
+    plane.addEventListener("pointerup", endJuliaPress);
+    plane.addEventListener("pointercancel", endJuliaPress);
+
     // ---- sliding squares on a hyperbolic surface: HSlideView (hslide-view.mjs) draws the disk. Press a
     // square and drag along either of its two rows (whichever the drag goes along): the row follows,
     // and snaps to whole squares on release (one move). Right-drag, or shift-drag, moves the view.
@@ -4505,6 +4570,7 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
       if (isTiles()) { drawTiles(); return; }
       if (isHyper()) { drawHyper(); return; }
       if (isSier()) { drawSier(); return; }
+      if (isJulia()) { drawJulia(); return; }
       if (isHSlide()) { drawHSlide(); return; }
       const reg = viewRegions();
       plane.hidden = !reg.flat;
@@ -5618,6 +5684,16 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
         el.textContent = `${m.axis + 1}${m.q > 0 ? "▸" : "◂"}${n > 1 ? n : ""}`;
         return el;
       }
+      if (isJulia()) {
+        // a junction's turn: a pie of its blobs' home colors, ′ when clockwise, the steps after
+        const ord = P.q, q = signedQ(((m.q % ord) + ord) % ord, ord), colors = P.junctions[m.axis].blobs.map((b) => juliaColor(P, b.pos)), k = colors.length;
+        const dot = document.createElement("i");
+        dot.style.background = `conic-gradient(${colors.map((c, j) => `${c} ${(j * 360) / k}deg ${((j + 1) * 360) / k}deg`).join(", ")})`;
+        el.append(dot);
+        const suffix = (Math.abs(q) > 1 ? String(Math.abs(q)) : "") + (q < 0 ? "′" : "");
+        if (suffix) el.append(Object.assign(document.createElement("sup"), { textContent: suffix }));
+        return el;
+      }
       if (isSier()) {
         // a turn: the color of the triangle it's round (▲ under it: the whole triangle, not its
         // ring), counterclockwise as the disk's is
@@ -5781,7 +5857,7 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
       if (spec.mandel) return "fractals (experimental)"; // (a sliding torus, but shelved by its picture)
       if (spec.rule === "hslide") return "sliding surfaces";
       if (spec.rule === "planar") return "sliding surfaces";
-      if (spec.rule === "sierpinski") return "fractals (experimental)";
+      if (spec.rule === "sierpinski" || spec.rule === "julia") return "fractals (experimental)";
       if (spec.rule === "tiles") return { hex: "hexagon tilings", square: "square tilings", triangle: "triangle tilings" }[spec.tiling];
       if (spec.rule === "hyper") return isRound(spec) ? "sphere tilings" : "hyperbolic tilings";
       if (spec.rule === "prism" || spec.rule === "cuboid") return "prisms and cuboids";
@@ -5826,6 +5902,11 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
       if (spec.rule === "sierpinski") {
         // the triangle, solved
         new SierView(cv).drawSolvedCard(buildSier(spec), {}, 4);
+        return (nxThumbs[spec.id] = cv.toDataURL());
+      }
+      if (spec.rule === "julia") {
+        // the set, solved
+        new JuliaView(cv).drawSolvedCard(buildJulia(spec), {}, 4);
         return (nxThumbs[spec.id] = cv.toDataURL());
       }
       if (spec.rule === "hyper" && !isRound(spec)) {
@@ -6013,7 +6094,7 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
     ];
     let metricsOf = null, metricsFor = null;
     function showMetrics() {
-      const pop = $("metricsPop"), fits = !!P && !isSier();
+      const pop = $("metricsPop"), fits = !!P && !isSier() && !isJulia();
       $("metrics").hidden = !fits;
       pop.hidden = !fits || $("metrics").getAttribute("aria-pressed") !== "true";
       if (pop.hidden) return;
@@ -6166,7 +6247,7 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
         flush();
         // (a planar slide keeps its sign and size: q cells right/down, or left/up if negative;
         // a tile turn too: q steps clockwise, or counterclockwise if negative)
-        const move = { axis, layer, q: isPlanar() || isTiles() || isHyper() || isSier() || isHSlide() ? q : mod(q, P.axes[axis].order) };
+        const move = { axis, layer, q: isPlanar() || isTiles() || isHyper() || isSier() || isHSlide() || isJulia() ? q : mod(q, P.axes[axis].order) };
         record([move]);
         play(move);
         renderTape();
@@ -6191,7 +6272,9 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
           id: isCustom() ? "custom" : MENU[presetIdx].id, title: puzzleName, size, rear: rearOn(),
           // (past the piece limit: the limit, and whether the shape uncut is standing in; see tooMany)
           overLimit: overLimit && { limit: overLimit.limit, bare: overLimit.bare },
-          ...(isSier()
+          ...(isJulia()
+            ? { julia: true, arms: P.q, levels: P.L, pieces: P.n, junctions: P.junctions.length, hover: tileHover && tileHover.axis }
+            : isSier()
             ? { sierpinski: true, levels: P.L, pieces: P.N, holes: P.middles.length, rings: P.nodeOf.filter((n) => P.canRing(state, n)).length, camera: sierView.path.join(""), zooming: sierView.busy(), hover: tileHover && tileHover.axis, hoverLayer: tileHover && tileHover.layer }
             : isHSlide()
             ? { hslide: true, M: P.M, surface: P.spec.surface, squares: P.n, pieces: P.n, rows: P.rows.length, rowLength: P.rows[0].L, labels: showLabels, picture: !!hslidePicture(),
@@ -6278,6 +6361,9 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
       // (the Mandelbrot puzzle: the cell drawn at a point, and which way a drag from there would slide)
       mandelCell(x, y) { return mandelView.cellAt(x, y); },
       mandelView() { return { zoom: mandelView.zoom, center: mandelView.center }; },
+      // (the Julia puzzle: each junction's ring on screen, and the position drawn at a point)
+      juliaRings() { juliaView.layout(P, viewRegions().flat); return juliaView.rings(); },
+      juliaPositionAt(x, y) { return juliaView.positionAt(x, y); },
       // where grid cell (x, y) shows on the 3D surface, at fraction (fx, fy) across it, in CSS
       // px; null when that spot is hidden (facing away, or behind another part of the surface)
       surfacePoint(x, y, fx = 0.5, fy = 0.5) {
