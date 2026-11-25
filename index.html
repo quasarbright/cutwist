@@ -4532,9 +4532,17 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
       // the corner card without the 3D view: the flat solved grid
       const card = $("refPlane");
       card.hidden = !!reg.surface || isWords();
+      // (the Mandelbrot puzzle's card: the view's own shape, the same area as the square card)
+      const ref = $("reference").style;
+      let refW = "", refH = "";
+      if (isMandel() && reg.flat) {
+        const side = phone.matches || document.body.classList.contains("nx-stack") ? 92 : 132, a = Math.sqrt(Math.min(4, Math.max(0.25, (reg.flat.right - reg.flat.left) / (reg.flat.bottom - reg.flat.top))));
+        refW = `${Math.round(side * a)}px`; refH = `${Math.round(side / a)}px`;
+      }
+      if (ref.width !== refW || ref.height !== refH) Object.assign(ref, { width: refW, height: refH });
       if (!card.hidden) {
         const dpr = pixelRatio();
-        if (card.width !== Math.round(card.clientWidth * dpr)) { card.width = Math.round(card.clientWidth * dpr); card.height = Math.round(card.clientHeight * dpr); }
+        if (card.width !== Math.round(card.clientWidth * dpr) || card.height !== Math.round(card.clientHeight * dpr)) { card.width = Math.round(card.clientWidth * dpr); card.height = Math.round(card.clientHeight * dpr); }
         if (isMandel()) refMandelView.drawSolvedCard(P, look, 0, mandelView.region()); // (all of what the view shows)
         else refView.drawSolvedCard(P, look);
       }
@@ -5812,9 +5820,7 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
       }
       if (spec.mandel) {
         // the set, solved
-        const v = new MandelView(cv);
-        v.sync = true;
-        v.drawSolvedCard(buildPlanar(spec), {}, 4);
+        new MandelView(cv).drawSolvedCard(buildPlanar(spec), {}, 4);
         return (nxThumbs[spec.id] = cv.toDataURL());
       }
       if (spec.rule === "sierpinski") {

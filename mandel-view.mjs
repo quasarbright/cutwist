@@ -1,25 +1,102 @@
-// Drawing and hit-testing for the Mandelbrot puzzle (mandel.mjs) on a 2D canvas, pixel by pixel:
-// every pixel outside the set knows its angle and band (the field), so which cell it's in, and so
-// which piece is there. The same field answers what's under the pointer, so a press always lands
-// on the cell that's drawn there. Same shape as PlanarView (layout, cellAt, draw, drawSolvedCard)
-// so the page treats it as a planar view.
-//
-// The view zooms and pans (zoomAt, panBy). Working out the field takes a while at full
-// resolution, so when the view changes it's worked out coarsely at once (a pixel in four each
-// way) and, once the view's been still a moment, finely, a few rows a frame.
-import { FRAME, mandelField, cellOf, itersFor } from "./mandel.mjs";
+// Drawing and hit-testing for the Mandelbrot puzzle (mandel.mjs). Every pixel outside the set has an
+// angle and a band (mandel.mjs's field), so a cell, so a piece. A WebGL fragment shader works that
+// out for every pixel, every frame it's needed (a zoom, a pan, a slide), at full resolution; the
+// picture is then copied onto the page's 2D canvas. What's under the pointer is the same sum done
+// on the CPU (fieldAt, in double precision), for just that point. Same shape as PlanarView (layout,
+// cellAt, draw, drawSolvedCard) so the page treats it as a planar view.
+import { FRAME, fieldAt, cellOf, itersFor } from "./mandel.mjs";
 import { cellColor } from "./planar-view.mjs";
 
 // A piece's color: the sliding torus's (a band's twisty-puzzle color, darker sector by sector
 // going around counterclockwise from the right).
-const BG = [10, 11, 14], GLOW = [44, 50, 84];
 export function pieceColor(P, piece) {
   const hex = cellColor(piece % P.W, Math.floor(piece / P.W), P.W, P.H);
   return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 }
-const pack = ([r, g, b]) => (255 << 24) | (Math.round(b) << 16) | (Math.round(g) << 8) | Math.round(r);
-const COARSE = 4, STILL_MS = 160, ROWS_MS = 10; // (a coarse field's pixel, in device pixels; how long the view's still before the fine one; its budget a frame)
-export const ZOOM = { min: 0.5, max: 1e12 };
+// (float32 runs out of digits past this: pixels a few ulps apart)
+export const ZOOM = { min: 0.5, max: 2e4 };
+
+// The shader: the field as mandel.mjs's fieldAt has it (the external angle by the Böttcher
+// product, the band coordinate from the potential), then the cell, shifted by a sliding line,
+// then that cell's piece's color from a W×H texture, its edges darkened and bands thinner than a
+// pixel faded to a glow.
+const VERT = `attribute vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }`;
+const FRAG = `
+precision highp float;
+uniform vec2 uTopLeft;   // the plane point at the viewport's top-left corner
+uniform float uPx;       // plane units per device pixel
+uniform float uHeight;   // the viewport's height, device pixels
+uniform float uW, uH;    // sectors, bands
+uniform sampler2D uCells;// W×H: the color of the piece in each cell (a: lit)
+uniform vec3 uSlide;     // axis (−1: none), line, offset in cells
+uniform int uIters;
+const float TAU = 6.283185307179586;
+const vec3 BG = vec3(10.0, 11.0, 14.0) / 255.0, GLOW = vec3(44.0, 50.0, 84.0) / 255.0;
+void main() {
+  vec2 c = uTopLeft + vec2(gl_FragCoord.x, uHeight - gl_FragCoord.y) * vec2(uPx, -uPx);
+  float q = (c.x - 0.25) * (c.x - 0.25) + c.y * c.y;
+  if (q * (q + (c.x - 0.25)) <= 0.25 * c.y * c.y || (c.x + 1.0) * (c.x + 1.0) + c.y * c.y <= 0.0625) { gl_FragColor = vec4(BG, 1.0); return; }
+  vec2 z = c;
+  float ang = atan(c.y, c.x), w = 0.5, u = -1.0, v = 0.0;
+  for (int n = 0; n < 20000; n++) {
+    if (n >= uIters) break;
+    float r2 = dot(z, z);
+    // (escaped past 1e7: the step after squares it, and |z|² of 1e14 squared is past what a float holds)
+    if (r2 > 1e14) { v = float(n) - log2(0.5 * log(r2)); u = fract(ang / TAU); break; }
+    vec2 s = vec2(z.x * z.x - z.y * z.y, 2.0 * z.x * z.y);
+    if (w > 1e-9) {
+      float d = dot(s, s);
+      vec2 t = vec2(c.x * s.x + c.y * s.y, c.y * s.x - c.x * s.y) / d; // c/z²
+      ang += w * atan(t.y, 1.0 + t.x);
+      w *= 0.5;
+    }
+    z = s + c;
+  }
+  if (u < 0.0) { gl_FragColor = vec4(BG, 1.0); return; }
+  float uu = u * uW;
+  // (how many bands, and sectors, a pixel spans: across the seam at angle 0, the angle unwrapped)
+  float gv = fwidth(v), gu = min(fwidth(uu), fwidth(fract(u + 0.5) * uW));
+  float row = mod(floor(v), uH);
+  if (uSlide.x == 0.0 && row == uSlide.y) uu = mod(uu - uSlide.z, uW);
+  else if (uSlide.x == 1.0 && floor(uu) == uSlide.y) v -= uSlide.z;
+  float x = min(uW - 1.0, floor(uu)), y = mod(floor(v), uH);
+  vec4 cell = texture2D(uCells, vec2((x + 0.5) / uW, (y + 0.5) / uH));
+  float fu = fract(uu), fv = fract(v);
+  float edge = min(min(fu, 1.0 - fu) / max(gu, 1e-6), min(fv, 1.0 - fv) / max(gv, 1e-6)); // (pixels to the cell's edge)
+  float s = mix(0.45, 1.0, smoothstep(0.6, 1.4, edge));
+  float t = smoothstep(0.3, 1.0, gv);
+  vec3 col = cell.rgb * s * (1.0 - t) + GLOW * t;
+  col += (1.0 - col) * cell.a * 0.34;
+  gl_FragColor = vec4(col, 1.0);
+}`;
+
+// One WebGL canvas for every Mandelbrot view (the page, its card, the gallery's picture), drawn into
+// and copied out of at whatever size the view is.
+let GL = null;
+function gl() {
+  if (GL) return GL;
+  const canvas = document.createElement("canvas"), g = canvas.getContext("webgl", { antialias: false, alpha: false, premultipliedAlpha: false });
+  if (!g) return null;
+  g.getExtension("OES_standard_derivatives");
+  const sh = (type, src) => { const s = g.createShader(type); g.shaderSource(s, src); g.compileShader(s); if (!g.getShaderParameter(s, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(s)); return s; };
+  const prog = g.createProgram();
+  g.attachShader(prog, sh(g.VERTEX_SHADER, VERT));
+  g.attachShader(prog, sh(g.FRAGMENT_SHADER, "#extension GL_OES_standard_derivatives : enable\n" + FRAG));
+  g.linkProgram(prog);
+  g.useProgram(prog);
+  const buf = g.createBuffer();
+  g.bindBuffer(g.ARRAY_BUFFER, buf);
+  g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), g.STATIC_DRAW);
+  const loc = g.getAttribLocation(prog, "p");
+  g.enableVertexAttribArray(loc);
+  g.vertexAttribPointer(loc, 2, g.FLOAT, false, 0, 0);
+  const tex = g.createTexture();
+  g.bindTexture(g.TEXTURE_2D, tex);
+  for (const [k, v] of [[g.TEXTURE_MIN_FILTER, g.NEAREST], [g.TEXTURE_MAG_FILTER, g.NEAREST], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, k, v);
+  const u = {};
+  for (const name of ["uTopLeft", "uPx", "uHeight", "uW", "uH", "uCells", "uSlide", "uIters"]) u[name] = g.getUniformLocation(prog, name);
+  return (GL = { canvas, g, u });
+}
 
 export class MandelView {
   constructor(canvas) {
@@ -28,10 +105,8 @@ export class MandelView {
     this.P = null;
     this.origin = { x: 0, y: 0 };
     this.showArrows = false; // (none: the page asks)
-    this.zoom = 1; this.center = null; this.changedAt = -Infinity; // (the view: center null is the frame's middle)
-    this.sync = false; // (work the field out fully at once: a picture off the page)
-    this.field = null; this.viewKey = ""; this.fine = null;
-    this.base = null; this.baseKey = ""; this.lines = new Map(); this.drawn = "";
+    this.zoom = 1; this.center = null; // (the view: center null is the frame's middle)
+    this.drawn = "";
   }
   band() { return 0; }
   inner() { return 0; }
@@ -43,15 +118,15 @@ export class MandelView {
   // Fit the frame (the set, with room) inside `safe`, then the view's zoom and pan. The canvas
   // covers the page's flat region and is drawn edge to edge.
   layout(P, safe) {
-    if (this.P !== P) { this.P = P; this.cellsFor = null; }
+    this.P = P;
     const w = Math.max(40, safe.right - safe.left), h = Math.max(40, safe.bottom - safe.top);
     const fit = Math.max((FRAME.x1 - FRAME.x0) / w, (FRAME.y1 - FRAME.y0) / h); // plane units per CSS px
     const c = this.center || { x: (FRAME.x0 + FRAME.x1) / 2, y: (FRAME.y0 + FRAME.y1) / 2 };
     this.unit = fit / this.zoom;
     this.mid = { cx: c.x, cy: c.y, mx: (safe.left + safe.right) / 2, my: (safe.top + safe.bottom) / 2 };
-    this.ensureField();
   }
-  // a page point in the plane, and back
+  get dpr() { return this.canvas.clientWidth ? this.canvas.width / this.canvas.clientWidth : 1; }
+  // a page point in the plane
   toPlane(px, py) { const m = this.mid; return { x: m.cx + (px - m.mx) * this.unit, y: m.cy - (py - m.my) * this.unit }; }
   // the part of the plane the canvas shows: { x0, x1, y0, y1 }
   region() {
@@ -68,66 +143,20 @@ export class MandelView {
     this.center = { x: p.x + (m.cx - p.x) / f, y: p.y + (m.cy - p.y) / f };
     this.mid = { ...m, cx: this.center.x, cy: this.center.y };
     this.unit /= f;
-    this.changedAt = performance.now();
   }
   // move the view with the pointer, by (dx, dy) page px
   panBy(dx, dy) {
     const m = this.mid;
     this.center = { x: m.cx - dx * this.unit, y: m.cy + dy * this.unit };
     this.mid = { ...m, cx: this.center.x, cy: this.center.y };
-    this.changedAt = performance.now();
   }
-  resetView() { this.zoom = 1; this.center = null; this.changedAt = -Infinity; }
-  get zoomed() { return this.zoom !== 1 || !!this.center; }
-
-  // The field for the view as it is now: coarse at once when it changes, fine once it's been
-  // still a moment (a few rows a frame, the coarse one shown till it's done).
-  ensureField() {
-    const { canvas } = this, o = this.origin, dpr = canvas.clientWidth ? canvas.width / canvas.clientWidth : 1;
-    const key = [canvas.width, canvas.height, o.x, o.y, this.unit, this.mid.cx, this.mid.cy, this.mid.mx, this.mid.my, dpr].join();
-    const make = (res) => {
-      const w = Math.ceil(canvas.width / res), h = Math.ceil(canvas.height / res), px = (this.unit / dpr) * res;
-      const x0 = this.mid.cx + (o.x - this.mid.mx) * this.unit, y1 = this.mid.cy - (o.y - this.mid.my) * this.unit;
-      return { w, h, x0, y1, px, res, iters: itersFor(this.zoom), j: 0 };
-    };
-    if (key !== this.viewKey) {
-      this.viewKey = key; this.dpr = dpr;
-      const s = make(this.sync ? 1 : COARSE);
-      this.setField(mandelField(s.w, s.h, s.x0, s.y1, s.px, s.iters, 0, s.h, { ...s, U: new Float32Array(s.w * s.h), V: new Float32Array(s.w * s.h), Gr: new Float32Array(s.w * s.h) }));
-      this.fine = null;
-    }
-    if (this.field.res > 1 && performance.now() - this.changedAt > STILL_MS) {
-      if (!this.fine) { const s = make(1); this.fine = { ...s, U: new Float32Array(s.w * s.h), V: new Float32Array(s.w * s.h), Gr: new Float32Array(s.w * s.h) }; }
-      const f = this.fine, t = performance.now();
-      while (f.j < f.h && performance.now() - t < ROWS_MS) { const j1 = Math.min(f.h, f.j + 8); mandelField(f.w, f.h, f.x0, f.y1, f.px, f.iters, f.j, j1, f); f.j = j1; }
-      if (f.j >= f.h) { this.fine = null; this.setField(f); }
-    }
-    if (this.cellsFor !== this.P) this.cut();
-  }
-  setField(f) { this.field = f; this.cut(); }
-  // each field pixel's cell (−1 in the set), and how many sectors it spans
-  cut() {
-    const { U, V, Gr } = this.field, n = U.length, P = this.P, cells = new Int32Array(n), GU = new Float32Array(n);
-    for (let k = 0; k < n; k++) {
-      if (U[k] !== U[k]) { cells[k] = -1; continue; }
-      // (the angle climbs as fast as the potential's log does, the two coordinates being conformal)
-      GU[k] = (P.W * Gr[k] * Math.exp(-V[k] * Math.LN2) * Math.LN2) / (2 * Math.PI);
-      const c = cellOf(P, U[k], V[k]);
-      cells[k] = c.y * P.W + c.x;
-    }
-    this.cells = cells; this.GU = GU; this.cellsFor = P;
-    this.baseKey = ""; this.lines.clear(); this.drawn = "";
-  }
+  resetView() { this.zoom = 1; this.center = null; }
 
   // ---- hit testing (page CSS px) ----
-  // the field at a point: { u, v, k } or null (off the canvas, or in the set)
+  // the field at a point: { u, v } or null (in the set)
   at(px, py) {
-    const f = this.field;
-    if (!f) return null;
-    const i = Math.floor(((px - this.origin.x) * this.dpr) / f.res), j = Math.floor(((py - this.origin.y) * this.dpr) / f.res);
-    if (i < 0 || j < 0 || i >= f.w || j >= f.h) return null;
-    const k = j * f.w + i;
-    return f.U[k] === f.U[k] ? { u: f.U[k], v: f.V[k], k } : null;
+    const p = this.toPlane(px, py), f = fieldAt(p.x, p.y, itersFor(this.zoom));
+    return f && { u: f.u, v: f.v };
   }
   cellAt(px, py) {
     const a = this.at(px, py);
@@ -139,7 +168,7 @@ export class MandelView {
   // (along the sector, a column). The two directions cross square, so compare the drag with the
   // way the band coordinate climbs there.
   dragAxis(px, py, dx, dy) {
-    const s = Math.max(3, this.field.res / this.dpr), a = this.at(px, py), b = this.at(px + s, py), c = this.at(px, py + s);
+    const s = 2, a = this.at(px, py), b = this.at(px + s, py), c = this.at(px, py + s);
     if (!a || !b || !c) return Math.abs(dx) >= Math.abs(dy) ? 0 : 1;
     const gx = b.v - a.v, gy = c.v - a.v, g = Math.hypot(gx, gy) || 1;
     const along = Math.abs((dx * gx + dy * gy) / g), across = Math.hypot(dx, dy) ** 2 - along ** 2;
@@ -157,99 +186,62 @@ export class MandelView {
     return d.amount;
   }
   // a point well inside cell (x, y): its first copy going inward from the outermost band shown,
-  // at the middle of its sector (for the page's tests)
+  // at the middle of its sector (for the page's tests; a coarse search of the canvas)
   cellCenter(x, y) {
-    const { U, V, w, res } = this.field, P = this.P;
-    let best = null, bd = Infinity, vmin = Infinity;
-    for (let k = 0; k < V.length; k++) if (V[k] === V[k] && V[k] < vmin) vmin = V[k];
+    const P = this.P, o = this.origin, w = this.canvas.clientWidth, h = this.canvas.clientHeight, n = 160, pts = [];
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const px = o.x + ((i + 0.5) * w) / n, py = o.y + ((j + 0.5) * h) / n, a = this.at(px, py);
+      if (a) pts.push({ px, py, ...a });
+    }
+    const vmin = Math.min(...pts.map((p) => p.v));
     let band = Math.ceil(vmin) + 1; // (a whole band on the screen)
     while (((band % P.H) + P.H) % P.H !== y) band++;
     const tu = (x + 0.5) / P.W, tv = band + 0.5;
-    for (let k = 0; k < V.length; k++) {
-      if (V[k] !== V[k]) continue;
-      let du = U[k] - tu; du -= Math.round(du);
-      const d = (du * P.W) ** 2 + (V[k] - tv) ** 2;
-      if (d < bd) { bd = d; best = k; }
+    let best = null, bd = Infinity;
+    for (const p of pts) {
+      let du = p.u - tu; du -= Math.round(du);
+      const d = (du * P.W) ** 2 + (p.v - tv) ** 2;
+      if (d < bd) { bd = d; best = p; }
     }
-    return { x: this.origin.x + (((best % w) + 0.5) * res) / this.dpr, y: this.origin.y + ((Math.floor(best / w) + 0.5) * res) / this.dpr };
+    return { x: best.px, y: best.py };
   }
 
   // ---- drawing ----
-  // one pixel's color, packed: field point k, its angle uu (in sectors) and band v (possibly
-  // shifted by a slide), the piece's color, lit: how far toward white
-  shade(k, uu, v, color, lit = 0) {
-    const f = this.field, gv = f.Gr[k], gu = this.GU[k];
-    const fu = uu - Math.floor(uu), fv = v - Math.floor(v);
-    const eu = (fu < 0.5 ? fu : 1 - fu) / gu, ev = (fv < 0.5 ? fv : 1 - fv) / gv, edge = eu < ev ? eu : ev; // (pixels to the cell's edge)
-    let s = edge < 0.6 ? 0.45 : edge < 1.4 ? 0.45 + (0.55 * (edge - 0.6)) / 0.8 : 1;
-    const t = gv <= 0.3 ? 0 : gv >= 1 ? 1 : (gv - 0.3) / 0.7; // (bands thinner than a pixel: fade to a glow)
-    s *= 1 - t;
-    let r = color[0] * s + GLOW[0] * t, g = color[1] * s + GLOW[1] * t, b = color[2] * s + GLOW[2] * t;
-    if (lit) { r += (255 - r) * lit; g += (255 - g) * lit; b += (255 - b) * lit; }
-    return (255 << 24) | ((b | 0) << 16) | ((g | 0) << 8) | (r | 0);
-  }
-  // the picture for a state, no slide (cached)
-  render(state, lit) {
-    const P = this.P, f = this.field, key = state.join(",") + "|" + (lit ? [...lit].join(".") : "");
-    if (key === this.baseKey) return this.base;
-    this.baseKey = key;
-    const n = f.U.length, out = new Uint32Array(n), bg = pack(BG), colors = (this.colors = []);
-    for (let p = 0; p < P.n; p++) colors.push(pieceColor(P, p));
-    const litOn = lit ? new Uint8Array(P.n) : null;
-    if (lit) for (const i of lit) litOn[i] = 1;
-    for (let k = 0; k < n; k++) {
-      const c = this.cells[k];
-      out[k] = c < 0 ? bg : this.shade(k, f.U[k] * P.W, f.V[k], colors[state[c] >> 2], litOn && litOn[c] ? 0.34 : 0);
-    }
-    return (this.base = out);
-  }
-  // the pixels of a line (a row: axis 0, a sector: axis 1)
-  linePixels(axis, layer) {
-    const key = axis * 1000 + layer;
-    if (this.lines.has(key)) return this.lines.get(key);
-    const P = this.P, out = [];
-    for (let k = 0; k < this.cells.length; k++) {
-      const c = this.cells[k];
-      if (c >= 0 && (axis === 0 ? Math.floor(c / P.W) === layer : c % P.W === layer)) out.push(k);
-    }
-    const a = Int32Array.from(out);
-    this.lines.set(key, a);
-    return a;
-  }
   // state: the planar state. slide: { axis, layer, p } or null. look: { lit }
   draw(state, slide, look = {}) {
-    const { ctx, canvas, P } = this;
-    this.ensureField();
-    const f = this.field, base = this.render(state, look.lit);
-    // (nothing new since the last frame: leave it)
-    const key = this.baseKey + "|" + (slide && slide.p ? `${slide.axis},${slide.layer},${slide.p}` : "") + "|" + canvas.width + "×" + canvas.height;
-    if (key === this.drawn && this.drawnField === f) return;
-    this.drawn = key; this.drawnField = f;
-    if (!this.img || this.img.width !== f.w || this.img.height !== f.h) this.img = new ImageData(f.w, f.h);
-    const out = new Uint32Array(this.img.data.buffer);
-    out.set(base);
-    if (slide && slide.p) {
-      const { axis, layer, p } = slide, W = P.W, H = P.H, colors = this.colors;
-      for (const k of this.linePixels(axis, layer)) {
-        let uu = f.U[k] * W, v = f.V[k];
-        if (axis === 0) uu = (((uu - p) % W) + W) % W; else v -= p;
-        const x = Math.min(W - 1, Math.floor(uu)), y = ((Math.floor(v) % H) + H) % H;
-        out[k] = this.shade(k, uu, v, colors[state[y * W + x] >> 2]);
-      }
-    }
+    const { canvas, P } = this, o = this.origin, W = canvas.width, H = canvas.height, dpr = this.dpr;
+    const key = [W, H, o.x, o.y, this.unit, this.mid.cx, this.mid.cy, this.mid.mx, this.mid.my, P.W, P.H, state.join(","),
+      slide && slide.p ? `${slide.axis},${slide.layer},${slide.p}` : "", look.lit ? [...look.lit].join(".") : ""].join("|");
+    if (key === this.drawn) return; // (nothing new since the last frame: the canvas still shows it)
+    const G = gl();
+    if (!G) return;
+    this.drawn = key;
+    const { g, u } = G;
+    if (G.canvas.width < W || G.canvas.height < H) { G.canvas.width = Math.max(G.canvas.width, W); G.canvas.height = Math.max(G.canvas.height, H); }
+    g.viewport(0, 0, W, H);
+    // the cells' colors: the piece in each, lit or not
+    const cells = new Uint8Array(P.n * 4), lit = look.lit;
+    for (let i = 0; i < P.n; i++) { const c = pieceColor(P, state[i] >> 2); cells.set([c[0], c[1], c[2], lit && lit.has(i) ? 255 : 0], i * 4); }
+    g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, P.W, P.H, 0, g.RGBA, g.UNSIGNED_BYTE, cells);
+    const px = this.unit / dpr, tl = this.toPlane(o.x, o.y);
+    g.uniform2f(u.uTopLeft, tl.x, tl.y);
+    g.uniform1f(u.uPx, px);
+    g.uniform1f(u.uHeight, H);
+    g.uniform1f(u.uW, P.W); g.uniform1f(u.uH, P.H);
+    g.uniform1i(u.uCells, 0);
+    g.uniform3f(u.uSlide, slide && slide.p ? slide.axis : -1, slide ? slide.layer : 0, slide ? slide.p : 0);
+    g.uniform1i(u.uIters, itersFor(this.zoom));
+    g.drawArrays(g.TRIANGLE_STRIP, 0, 4);
+    // (the viewport sits at the GL canvas's bottom left)
+    const ctx = this.ctx;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    if (f.res === 1) { ctx.putImageData(this.img, 0, 0); return; }
-    // (coarse: drawn small, then stretched over the canvas)
-    this.small ??= document.createElement("canvas");
-    if (this.small.width !== f.w || this.small.height !== f.h) { this.small.width = f.w; this.small.height = f.h; }
-    this.small.getContext("2d").putImageData(this.img, 0, 0);
-    ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(this.small, 0, 0, f.w * f.res, f.h * f.res);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(G.canvas, 0, G.canvas.height - H, W, H, 0, 0, W, H);
   }
   // The solved picture, filling this (small) canvas: the corner card, showing all of `region`
   // (the main view's part of the plane), or the gallery's picture (the frame)
   drawSolvedCard(P, look = {}, pad = 0, region = FRAME) {
-    const { canvas } = this, dpr = canvas.clientWidth ? canvas.width / canvas.clientWidth : 1;
+    const { canvas } = this, dpr = this.dpr;
     const w = canvas.width / dpr, h = canvas.height / dpr;
     this.origin = { x: 0, y: 0 };
     // (the card's own view: all of the region, centered)
