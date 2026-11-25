@@ -833,6 +833,8 @@
     } from "./planar.mjs";
     import { PERMUTLE_PRESETS, buildPermutle, isGrid, gridSize, newPermutleDeal, flipsText, wordRows, rowText, isPermutleSolved } from "./permutle.mjs";
     import { PlanarView } from "./planar-view.mjs";
+    import { MANDEL_PRESETS } from "./mandel.mjs";
+    import { MandelView } from "./mandel-view.mjs";
     import { surfacePoint, SURFACE_SHAPES } from "./surfaces.mjs";
     import {
       TILE_PRESETS, TILE_PARAMS, TILE_CUT_RANGE, TILINGS, buildTiles, solvedTileState, applyTileMove, inverseTileMove, isTileSolved, tileScrambleMoves,
@@ -1420,7 +1422,9 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
     // (Permutle, permutle.mjs: a sliding grid of letters, on a torus, a Klein bottle or a projective
     // plane; flat, and its surface in 3D when that's switched on)
     const isWords = () => isPlanar() && !!P.letters;
-    const has3D = () => !isSier() && !isHSlide() && (!isHyper() || !!hyperShape());
+    // (the Mandelbrot puzzle, mandel.mjs: a sliding torus drawn around the set by mandel-view.mjs; no 3D view)
+    const isMandel = () => isPlanar() && !!P.spec.mandel;
+    const has3D = () => !isSier() && !isHSlide() && !isMandel() && (!isHyper() || !!hyperShape());
     // A hyperbolic surface's shape in space (hyper-surface.mjs: a pretzel, the tiles laid on it ahead
     // of time by data/add-shapes.mjs into regular-maps/shapes/, which index.json lists): its mesh and
     // the surface to draw, or null (none kept for it); undefined while it's still to come. load()
@@ -1563,7 +1567,8 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
       statusText = solved ? `solved · ${n}`
         : history.length ? n
         : scrambled && !idle ? "scrambling…"
-        : scrambled ? (isSier() ? "scrambled · drag a circle to turn it" : isHSlide() ? "scrambled · drag a square along its row" : isWords() ? "make every row a word · drag a row or column" : isPlanar() ? "scrambled · drag a row or column" : isTiles() || isHyper() || isSphere() ? "scrambled · drag a circle to turn it" : "scrambled · drag a sticker to turn")
+        : scrambled ? (isSier() ? "scrambled · drag a circle to turn it" : isMandel() ? "scrambled · drag a band around or a sector in" : isHSlide() ? "scrambled · drag a square along its row" : isWords() ? "make every row a word · drag a row or column" : isPlanar() ? "scrambled · drag a row or column" : isTiles() || isHyper() || isSphere() ? "scrambled · drag a circle to turn it" : "scrambled · drag a sticker to turn")
+        : isMandel() ? "drag a band around the set, or a sector in or out"
         : isPlanar() ? "drag a row or column to slide it"
         : isHSlide() ? `drag a square along its row · ${matchMedia("(pointer: coarse)").matches ? "two fingers" : "right-drag"} to move the view`
         : isSier() ? "drag a circle · tap a dot or ± to zoom"
@@ -2107,7 +2112,9 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
     }
 
     // the menu: the 3D presets, then the sliding ones, then the tile-turning ones
-    const MENU = [...PRESETS, ...PLANAR_PRESETS, ...HSLIDE_PRESETS, ...TILE_PRESETS, ...HYPER_PRESETS, ...ROUND_PRESETS, ...SIER_PRESETS, ...PERMUTLE_PRESETS];
+    const MENU = [...PRESETS, ...PLANAR_PRESETS, ...HSLIDE_PRESETS, ...TILE_PRESETS, ...HYPER_PRESETS, ...ROUND_PRESETS, ...SIER_PRESETS, ...MANDEL_PRESETS, ...PERMUTLE_PRESETS];
+    // (a secret puzzle, the Mandelbrot one, is only on the shelf once a link has opened it)
+    const secretsShown = new Set(); // (filled by applyURL)
     let presetIdx = 0, size = MENU[0].size;
     // a family's own numbers (a cuboid's lengths, a prism's sides), over the preset's defaults
     let paramVals = {};
@@ -2403,7 +2410,7 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
       anim = null; queue = []; scrambled = false; scrambledState = null;
       history.reset(); renderAlgorithms(); // algorithms belong to this puzzle
       timer.clear(); renderTimer();
-      $("planarControls").hidden = !(isPlanar() || isHSlide()) || isWords(); // (labels, a picture: the sliding grids' and squares')
+      $("planarControls").hidden = !(isPlanar() || isHSlide()) || isWords() || isMandel(); // (labels, a picture: the sliding grids' and squares')
       $("sierZoom").hidden = !isSier(); // (shown, and placed, as its triangle's drawn)
       document.body.classList.toggle("nx-planar", isFlat()); // (the view options)
       $("refPlane").hidden = !isFlat() || isWords();
@@ -3520,7 +3527,8 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
     // free and draws it. Drag a cell along its row or column to slide that line; it follows
     // the pointer, wrapping across the glued edges, and snaps to whole cells on release (one
     // move). The arrows at each line's ends slide it one cell; the axes button hides them.
-    const plane = $("plane"), planeView = new PlanarView(plane), tileView = new TileView(plane), hyperView = new HyperView(plane), sierView = new SierView(plane), hslideView = new HSlideView(plane);
+    const plane = $("plane"), planeView = new PlanarView(plane), tileView = new TileView(plane), hyperView = new HyperView(plane), sierView = new SierView(plane), hslideView = new HSlideView(plane), mandelView = new MandelView(plane);
+    const pv = () => (isMandel() ? mandelView : planeView); // (the sliding grid's view: the Mandelbrot puzzle has its own)
     // look: planarPicture stays loaded after switching back to colors, so picture needs no re-upload
     let showLabels = true, reflectLabels = true, planarTextures = false, planarPicture = null, usePicture = false, hoverArrow = null, pdrag = null;
     function safeRect() {
@@ -3569,6 +3577,7 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
       hyperView.origin = { x: r.left, y: r.top };
       sierView.origin = { x: r.left, y: r.top };
       hslideView.origin = { x: r.left, y: r.top };
+      mandelView.origin = { x: r.left, y: r.top };
     }
     function applyViews() {
       $("viewFlat").checked = viewFlat;
@@ -4478,6 +4487,7 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
     plane.addEventListener("pointercancel", endHSlideDrag);
 
     const refView = new PlanarView($("refPlane"));
+    const refMandelView = new MandelView($("refPlane")); // (the Mandelbrot puzzle's card)
     const SHARE_ROOM = 58; // (px under Permutle's grid for its share button)
     // Permutle: how green each row is, 0 to 1, easing toward whether it spells a word now. A row
     // a slide is taking letters out of isn't one while it moves: a column takes one from every
@@ -4504,8 +4514,8 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
       if (reg.flat) {
         placePlane(reg.flat);
         // (Permutle: room under the grid for its share button, centered just below its arrows)
-        planeView.layout(P, isWords() ? { ...reg.flat, bottom: reg.flat.bottom - SHARE_ROOM } : reg.flat);
-        planeView.draw(state, slide, look);
+        pv().layout(P, isWords() ? { ...reg.flat, bottom: reg.flat.bottom - SHARE_ROOM } : reg.flat);
+        pv().draw(state, slide, look);
         if (isWords()) {
           const c = planeView.cell, b = $("shareWords").style;
           const left = `${Math.round(planeView.ox + (P.W * c) / 2)}px`, top = `${Math.round(planeView.oy + (P.H + planeView.band()) * c + 10)}px`;
@@ -4524,7 +4534,7 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
       if (!card.hidden) {
         const dpr = pixelRatio();
         if (card.width !== Math.round(card.clientWidth * dpr)) { card.width = Math.round(card.clientWidth * dpr); card.height = Math.round(card.clientHeight * dpr); }
-        refView.drawSolvedCard(P, look);
+        (isMandel() ? refMandelView : refView).drawSolvedCard(P, look);
       }
     }
     plane.addEventListener("pointerdown", (e) => {
@@ -4551,9 +4561,9 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
         return;
       }
       if (!isPlanar() || pdrag) return;
-      const a = planeView.arrowAt(e.clientX, e.clientY);
+      const a = pv().arrowAt(e.clientX, e.clientY);
       if (a) { slideLine({ axis: a.axis, layer: a.layer, q: a.q }); return; }
-      const cell = planeView.cellAt(e.clientX, e.clientY);
+      const cell = pv().cellAt(e.clientX, e.clientY);
       if (!cell) return;
       try { plane.setPointerCapture(e.pointerId); } catch {}
       pdrag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, cell, axis: null };
@@ -4584,8 +4594,8 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
       }
       if (!isPlanar()) return;
       if (!pdrag) {
-        hoverArrow = planeView.arrowAt(e.clientX, e.clientY);
-        plane.style.cursor = hoverArrow ? "pointer" : planeView.cellAt(e.clientX, e.clientY) ? "grab" : "";
+        hoverArrow = pv().arrowAt(e.clientX, e.clientY);
+        plane.style.cursor = hoverArrow ? "pointer" : pv().cellAt(e.clientX, e.clientY) ? "grab" : "";
         return;
       }
       if (e.pointerId !== pdrag.id) return;
@@ -4593,11 +4603,13 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
       if (pdrag.axis === null) {
         if (Math.hypot(dx, dy) < 6) return; // a tap, so far
         flush();
-        pdrag.axis = Math.abs(dx) >= Math.abs(dy) ? 0 : 1;
+        // (around the Mandelbrot set: along its band, or in or out along its sector, from where it was pressed)
+        pdrag.axis = isMandel() ? mandelView.dragAxis(pdrag.x0, pdrag.y0, dx, dy) : Math.abs(dx) >= Math.abs(dy) ? 0 : 1;
+        if (isMandel()) mandelView.dragAmount(pdrag, pdrag.x0, pdrag.y0);
         anim = { live: true, axis: pdrag.axis, layer: pdrag.axis === 0 ? pdrag.cell.y : pdrag.cell.x, move: null, theta: 0 };
         plane.style.cursor = "grabbing";
       }
-      if (anim && anim.live) anim.theta = (pdrag.axis === 0 ? dx : dy) / planeView.cell;
+      if (anim && anim.live) anim.theta = isMandel() ? mandelView.dragAmount(pdrag, e.clientX, e.clientY) : (pdrag.axis === 0 ? dx : dy) / planeView.cell;
     });
     function endPlanarDrag(e) {
       if (edDrag) { edUp(e); return; }
@@ -4776,6 +4788,7 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
         if (!viewFlat) q.set("flat", "off");
         if (view3D) q.set("3d", "on");
       } else if (isHSlide()) { if (!showLabels) q.set("labels", "off"); }
+      else if (isMandel()) { /* (its own picture: no labels, textures or surface) */ }
       else if (isPlanar()) {
         if (planarTextures) q.set("textures", "on");
         if (shapeId() !== P.topology) q.set("shape", shapeId());
@@ -4806,6 +4819,7 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
         if (i >= 0) {
           const spec = MENU[i];
           presetIdx = i;
+          if (spec.secret) secretsShown.add(spec.id);
           size = spec.size;
           for (const p of spec.params || []) {
             const v = Math.round(Number(q.get(p.key)));
@@ -5699,6 +5713,7 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
     // the shelf: every puzzle as a picture, by family; clicking one loads it
     function nxFamily(spec) {
       if (spec.permutle) return "word puzzles";
+      if (spec.mandel) return "fractals (experimental)"; // (a sliding torus, but shelved by its picture)
       if (spec.rule === "hslide") return "sliding surfaces";
       if (spec.rule === "planar") return "sliding surfaces";
       if (spec.rule === "sierpinski") return "fractals (experimental)";
@@ -5736,6 +5751,11 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
         v.showArrows = false;
         v.layout(Q, { left: 6, top: 6, right: S - 6, bottom: S - 6 });
         v.draw(solvedPlanarState(Q), null, { glowAll: 1 });
+        return (nxThumbs[spec.id] = cv.toDataURL());
+      }
+      if (spec.mandel) {
+        // the set, solved
+        new MandelView(cv).drawSolvedCard(buildPlanar(spec), {}, 4);
         return (nxThumbs[spec.id] = cv.toDataURL());
       }
       if (spec.rule === "sierpinski") {
@@ -5803,6 +5823,7 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
       const groups = new Map();
       MENU.forEach((spec, i) => {
         if (q && !spec.name.toLowerCase().includes(q.toLowerCase())) return;
+        if (spec.secret && !secretsShown.has(spec.id)) return;
         const fam = nxFamily(spec);
         if (!groups.has(fam)) groups.set(fam, []);
         groups.get(fam).push([spec, i]);
@@ -6114,7 +6135,7 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
             ? { permutle: true, width: P.W, height: P.H, topology: P.topology, pieces: P.n, letters: P.letters.join(""), flips: flipsText(P.flips), rows: Array.from({ length: P.H }, (_, y) => rowText(P, state, y)), wordRows: wordRows(P, state),
                 surface3D: has3D(), views: { flat: viewFlat, surface: view3D } }
             : isPlanar()
-            ? { planar: true, width: P.W, height: P.H, topology: P.topology, pieces: P.n, labels: showLabels, reflectLabels, planarTextures, picture: usePicture && !!planarPicture,
+            ? { planar: true, mandel: isMandel(), width: P.W, height: P.H, topology: P.topology, pieces: P.n, labels: showLabels, reflectLabels, planarTextures, picture: usePicture && !!planarPicture,
                 views: { flat: viewFlat, surface: view3D }, shape: shapeId() }
             : isTiles()
             ? { tiles: P.tiles.length, tiling: P.spec.tiling, a: P.spec.a, b: P.spec.b, pieces: P.n, faces: P.faces.length,
@@ -6187,8 +6208,10 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
         return hit && Math.hypot(hit.s - s, hit.t - t) < 0.01 ? { x, y } : null;
       },
       // planar: every arrow button ({ axis, layer, q, x, y }) and a grid cell's middle, in CSS px
-      arrows() { planeView.layout(P, viewRegions().flat); return planeView.arrows().map(({ axis, layer, q, x, y }) => ({ axis, layer, q, x, y })); },
-      cellCenter(x, y) { planeView.layout(P, viewRegions().flat); return planeView.cellCenter(x, y); },
+      arrows() { pv().layout(P, viewRegions().flat); return pv().arrows().map(({ axis, layer, q, x, y }) => ({ axis, layer, q, x, y })); },
+      cellCenter(x, y) { pv().layout(P, viewRegions().flat); return pv().cellCenter(x, y); },
+      // (the Mandelbrot puzzle: the cell drawn at a point, and which way a drag from there would slide)
+      mandelCell(x, y) { return mandelView.cellAt(x, y); },
       // where grid cell (x, y) shows on the 3D surface, at fraction (fx, fy) across it, in CSS
       // px; null when that spot is hidden (facing away, or behind another part of the surface)
       surfacePoint(x, y, fx = 0.5, fy = 0.5) {
