@@ -18,12 +18,12 @@
 // - vastness: the most turns that all commute with each other (one axis's layers count, so more
 //   cuts means more vast).
 // - vulnerability: for each piece, how many axes have a turn that moves it, averaged.
-// - degree: how many turns make 360° (or bring a row back), averaged over the axes that have a
-//   turn.
+// - order: how many turns it takes to get back where you started (or slides to bring a row
+//   back), averaged over the axes that have a turn.
 // - variety: the piece types (pieces the puzzle's symmetry carries onto each other), with how
 //   many pieces each type has, most first; typeNames names each by how many stickers its pieces
-//   have: center (1), edge (2), corner(N) (N, the corner's degree); a sliding puzzle's are all
-//   one kind. typePieces lists each one's whole pieces.
+//   have: center (1), edge (2), corner(N) (N, how many faces meet at the corner); a sliding
+//   puzzle's are all one kind. typePieces lists each one's whole pieces.
 //
 // Every kind of puzzle is read through its own model (modelOf); the Sierpinski puzzle has none,
 // since which turns it has depends on how it's mixed up.
@@ -196,10 +196,10 @@ export function puzzleMetrics(P) {
 
   const vulnerability = nLive ? live.reduce((s, { piece }) => s + new Set(turns.filter((t) => t.pieces.has(piece)).map((t) => t.axis)).size, 0) / nLive : 0;
 
-  // (an axis's degree: its turns' average, as a sliding puzzle's rows can differ in length)
+  // (an axis's order: its turns' average, as a sliding puzzle's rows can differ in length)
   const byAxis = new Map();
   for (const t of turns) byAxis.set(t.axis, [...(byAxis.get(t.axis) || []), t.order]);
-  const degree = byAxis.size ? [...byAxis.values()].reduce((s, os) => s + os.reduce((a, b) => a + b, 0) / os.length, 0) / byAxis.size : 0;
+  const order = byAxis.size ? [...byAxis.values()].reduce((s, os) => s + os.reduce((a, b) => a + b, 0) / os.length, 0) / byAxis.size : 0;
 
   // (a type: the pieces of one type of whole piece with that many stickers; typePieces, the whole
   // pieces, to light up)
@@ -212,7 +212,7 @@ export function puzzleMetrics(P) {
   const variety = sorted.map((c) => c.n), typePieces = sorted.map((c) => [...c.pieces]);
   const typeNames = sorted.map(({ faces: f }) => (M.slide ? M.slide : f === 1 ? "center" : f === 2 ? "edge" : `corner(${f})`));
 
-  return { pieces: n, turns: T, destructiveness, commutativity: counted ? commuting / counted : 0, overlap: pairs ? overlap / pairs : 0, vastness, vastnessExact, vulnerability, degree, types: variety.length, variety, typeNames, typePieces };
+  return { pieces: n, turns: T, destructiveness, commutativity: counted ? commuting / counted : 0, overlap: pairs ? overlap / pairs : 0, vastness, vastnessExact, vulnerability, order, types: variety.length, variety, typeNames, typePieces };
 }
 
 if (typeof process !== "undefined" && import.meta.url === `file://${process.argv[1]}`) { // (run from node, not imported by the page)
@@ -220,11 +220,11 @@ if (typeof process !== "undefined" && import.meta.url === `file://${process.argv
   const specs = asked.length
     ? asked.map((a) => { const [id, size] = a.split(":"), spec = PRESETS.find((p) => p.id === id); if (!spec) throw new Error(`no preset ${id}`); return { spec, size: size ? +size : spec.size }; })
     : PRESETS.map((spec) => ({ spec, size: spec.size }));
-  const rows = [["puzzle", "pieces", "turns", "destr", "commut", "overlap", "vast", "vuln", "degree", "types", "variety"]];
+  const rows = [["puzzle", "pieces", "turns", "destr", "commut", "overlap", "vast", "vuln", "order", "types", "variety"]];
   for (const { spec, size } of specs) {
     let m;
     try { m = puzzleMetrics(buildPuzzle(spec, size)); } catch (e) { rows.push([`${spec.id}:${size}`, `(${e.message})`]); continue; }
-    rows.push([`${spec.id}:${size}`, m.pieces, m.turns, m.destructiveness.toFixed(2), m.commutativity.toFixed(2), m.overlap.toFixed(2), m.vastness, m.vulnerability.toFixed(2), m.degree.toFixed(2), m.types, m.variety.join(" ")].map(String));
+    rows.push([`${spec.id}:${size}`, m.pieces, m.turns, m.destructiveness.toFixed(2), m.commutativity.toFixed(2), m.overlap.toFixed(2), m.vastness, m.vulnerability.toFixed(2), m.order.toFixed(2), m.types, m.variety.join(" ")].map(String));
   }
   const w = rows[0].map((_, k) => Math.max(...rows.map((r) => (r[k] || "").length)));
   for (const r of rows) console.log(r.map((c, k) => (k ? c.padStart(w[k]) : c.padEnd(w[k]))).join("  "));

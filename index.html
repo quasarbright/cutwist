@@ -6092,7 +6092,7 @@ diffuseColor.rgb = inkOver(diffuseColor.rgb, int(vTex + 0.5));`);
       ["overlap", "for each pair of turns that don't commute, the proportion of the first one's pieces that the second moves too, averaged. Low: they only meet at a few pieces", (m) => m.overlap.toFixed(2)],
       ["vastness", "the most turns that all commute with each other (layers on one axis count, so more cuts means more vast). ≥: a big surface's, the most found before the search stopped", (m) => (m.vastnessExact ? "" : "≥ ") + m.vastness],
       ["vulnerability", "for each piece, how many axes have a turn that moves it, averaged", (m) => m.vulnerability.toFixed(2)],
-      ["degree", "how many turns make 360° (or slides bring a row back), averaged over the axes that have a turn", (m) => m.degree.toFixed(2)],
+      ["order", "how many turns it takes to get back where you started (or slides to bring a row back), averaged over the axes that have a turn", (m) => m.order.toFixed(2)],
       // (each count names its type on hover, and lights its pieces up on the puzzle)
       ["piece types", "types of pieces and how many of them there are of that type. Hover a number for its name, from how many stickers its pieces have: center (1), edge (2), corner(N)", (m) => m.variety.map((n, k) => [n, m.typeNames[k], m.typePieces[k]])],
     ];
