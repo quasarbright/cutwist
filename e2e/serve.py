@@ -28,6 +28,19 @@ class Server(http.server.ThreadingHTTPServer):
         super().server_bind()
 
 
+class Server4(Server):
+    # for machines with IPv6 switched off (cloud containers); Node falls back to 127.0.0.1
+    address_family = socket.AF_INET
+
+    def server_bind(self):
+        http.server.ThreadingHTTPServer.server_bind(self)
+
+
 port = int(sys.argv[1])
 root = sys.argv[2] if len(sys.argv) > 2 else "."
-Server(("::", port), functools.partial(Handler, directory=root)).serve_forever()
+handler = functools.partial(Handler, directory=root)
+try:
+    server = Server(("::", port), handler)
+except OSError:
+    server = Server4(("127.0.0.1", port), handler)
+server.serve_forever()
